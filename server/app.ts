@@ -63,6 +63,13 @@ export async function createGitDeskApp(options?: {
     });
   });
 
+  // Preview route for the standalone GitHub Pages publishing HTML site
+  const docsDir = path.resolve(process.cwd(), 'docs');
+  app.use('/publish', express.static(docsDir));
+  app.get('/publish', (_req, res) => {
+    res.sendFile(path.join(docsDir, 'index.html'));
+  });
+
   // Repositories
   app.get('/api/repos', async (_req, res) => {
     try {

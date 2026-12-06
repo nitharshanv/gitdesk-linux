@@ -1,0 +1,1027 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GitDesk for Linux — Visual Git Client for Linux Desktops</title>
+    <meta
+      name="description"
+      content="A lightweight, native-style GitHub Desktop clone for Linux with live unified and split diffs, hunk staging, branch management, stashing, commit history, and an integrated Git console."
+    />
+    <meta property="og:title" content="GitDesk for Linux — Visual Git Client for Linux Desktops" />
+    <meta
+      property="og:description"
+      content="Standalone Linux Git client packaged as AppImage, .deb, .rpm, and .tar.gz with native Wayland and X11 support."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #ffffff;
+        --surface: #f6f8fa;
+        --surface-elevated: #ffffff;
+        --border: #d0d7de;
+        --border-subtle: #eaeef2;
+        --text: #1f2328;
+        --text-muted: #57606a;
+        --accent: #0969da;
+        --accent-hover: #0550ae;
+        --add-bg: #e6ffec;
+        --add-gutter: #ccffd8;
+        --add-text: #1a7f37;
+        --del-bg: #ffebe9;
+        --del-gutter: #ffd7d5;
+        --del-text: #cf222e;
+        --hunk-bg: #ddf4ff;
+        --hunk-text: #0969da;
+        --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      [data-theme="dark"] {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-elevated: #1c2128;
+        --border: #30363d;
+        --border-subtle: #21262d;
+        --text: #e6edf3;
+        --text-muted: #8b949e;
+        --accent: #2f81f7;
+        --accent-hover: #1f6feb;
+        --add-bg: rgba(46, 160, 67, 0.15);
+        --add-gutter: rgba(46, 160, 67, 0.25);
+        --add-text: #3fb950;
+        --del-bg: rgba(248, 81, 73, 0.15);
+        --del-gutter: rgba(248, 81, 73, 0.25);
+        --del-text: #f85149;
+        --hunk-bg: rgba(31, 111, 235, 0.16);
+        --hunk-text: #79c0ff;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-sans);
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        letter-spacing: 0.005em;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      button {
+        font-family: inherit;
+        cursor: pointer;
+      }
+
+      .container {
+        max-width: 1140px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      /* 3-Zone Top Bar Contract */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: var(--bg);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .topbar-inner {
+        height: 64px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 32px;
+      }
+
+      .brand {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+
+      .nav-links a {
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: color 160ms ease;
+      }
+
+      .nav-links a:hover {
+        color: var(--text);
+        text-decoration: underline;
+        text-underline-offset: 6px;
+      }
+
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 20px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+        background: var(--accent);
+        border: 1px solid transparent;
+        border-radius: 8px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color 160ms ease, transform 160ms ease;
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 18px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color 160ms ease, border-color 160ms ease;
+      }
+
+      .btn-secondary:hover {
+        border-color: var(--text-muted);
+      }
+
+      /* Hero Section */
+      .hero {
+        padding: 72px 0 64px;
+      }
+
+      .hero-meta {
+        font-size: 13px;
+        color: var(--text-muted);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+
+      .hero h1 {
+        margin: 0;
+        font-size: clamp(2.25rem, 4.2vw, 3.6rem);
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+        font-weight: 700;
+        max-width: 18ch;
+        text-wrap: balance;
+      }
+
+      .hero-lead {
+        margin: 20px 0 32px;
+        font-size: 17px;
+        line-height: 1.65;
+        color: var(--text-muted);
+        max-width: 62ch;
+      }
+
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 48px;
+      }
+
+      .hero-link {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+        padding: 10px 4px;
+        border-bottom: 1px solid var(--border);
+        transition: border-color 160ms ease, color 160ms ease;
+      }
+
+      .hero-link:hover {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+
+      /* Interactive Window Preview */
+      .app-window {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+
+      .window-bar {
+        height: 46px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 13px;
+      }
+
+      .window-meta {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .window-meta strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .segmented {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px;
+        border-radius: 7px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        gap: 2px;
+      }
+
+      .segmented button {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+        padding: 5px 12px;
+        border-radius: 5px;
+        white-space: nowrap;
+        transition: background-color 150ms ease, color 150ms ease;
+      }
+
+      .segmented button.active {
+        background: var(--surface-elevated);
+        color: var(--text);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+      }
+
+      .window-body {
+        display: grid;
+        grid-template-columns: 240px 1fr;
+        background: var(--bg);
+      }
+
+      .window-sidebar {
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+        padding: 12px 0;
+        font-size: 12px;
+      }
+
+      .sidebar-heading {
+        padding: 4px 14px 10px;
+        font-weight: 600;
+        color: var(--text-muted);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .file-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 14px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--text);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .file-item.selected {
+        background: var(--accent);
+        color: #ffffff;
+      }
+
+      .diff-pane {
+        overflow-x: auto;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        line-height: 22px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .hunk-bar {
+        padding: 4px 14px;
+        background: var(--hunk-bg);
+        color: var(--hunk-text);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .diff-table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      .diff-table td {
+        padding: 0 10px;
+        white-space: pre;
+        vertical-align: top;
+      }
+
+      .diff-table .ln {
+        width: 44px;
+        text-align: right;
+        color: var(--text-muted);
+        user-select: none;
+        border-right: 1px solid var(--border-subtle);
+      }
+
+      .diff-table .add {
+        background: var(--add-bg);
+      }
+
+      .diff-table .add .ln {
+        background: var(--add-gutter);
+        color: var(--add-text);
+      }
+
+      .diff-table .del {
+        background: var(--del-bg);
+      }
+
+      .diff-table .del .ln {
+        background: var(--del-gutter);
+        color: var(--del-text);
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      /* Section Structure */
+      section.block {
+        padding: 72px 0;
+        border-top: 1px solid var(--border);
+      }
+
+      .section-header {
+        max-width: 660px;
+        margin-bottom: 40px;
+      }
+
+      .section-header h2 {
+        margin: 0 0 12px;
+        font-size: clamp(1.5rem, 2.5vw, 2.15rem);
+        letter-spacing: -0.025em;
+        line-height: 1.2;
+        text-wrap: balance;
+      }
+
+      .section-header p {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 15px;
+      }
+
+      /* Asymmetric Bento Capabilities */
+      .bento-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+      }
+
+      .bento-card {
+        padding: 28px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 14px;
+      }
+
+      .span-2 {
+        grid-column: span 2;
+      }
+
+      .bento-card h3 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+
+      .bento-card p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-muted);
+        line-height: 1.65;
+      }
+
+      .bento-foot {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--text-muted);
+        padding-top: 12px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      /* Install Tabs & Code Block */
+      .install-panel {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+
+      .install-bar {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .install-body {
+        padding: 24px;
+        background: var(--bg);
+      }
+
+      .install-note {
+        margin: 0 0 14px;
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+
+      .code-box {
+        position: relative;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 18px 20px;
+        font-family: var(--font-mono);
+        font-size: 13px;
+        line-height: 1.7;
+        overflow-x: auto;
+        margin: 0;
+      }
+
+      .copy-btn {
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+
+      .copy-btn:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      /* Shortcuts Grid */
+      .shortcuts-table {
+        width: 100%;
+        border-collapse: collapse;
+        border-top: 1px solid var(--border);
+      }
+
+      .shortcuts-table td {
+        padding: 14px 8px;
+        border-bottom: 1px solid var(--border-subtle);
+        font-size: 14px;
+      }
+
+      .shortcuts-table td:last-child {
+        text-align: right;
+      }
+
+      kbd {
+        display: inline-block;
+        padding: 3px 8px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+      }
+
+      /* Footer */
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 32px 0;
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .footer-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .footer-links {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+      }
+
+      .footer-links a:hover {
+        color: var(--text);
+      }
+
+      @media (max-width: 860px) {
+        .nav-links {
+          display: none;
+        }
+        .window-body {
+          grid-template-columns: 1fr;
+        }
+        .window-sidebar {
+          border-right: 0;
+          border-bottom: 1px solid var(--border);
+        }
+        .bento-grid {
+          grid-template-columns: 1fr;
+        }
+        .span-2 {
+          grid-column: span 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a href="#top" class="brand">GitDesk</a>
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#features">Capabilities</a>
+          <a href="#install">Install</a>
+          <a href="#shortcuts">Shortcuts</a>
+          <a href="#build">Build</a>
+        </nav>
+        <a href="#install" class="btn-primary">Download for Linux</a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="container">
+          <div class="hero-meta">
+            <span>Version 1.0.0</span>
+            <span aria-hidden="true">·</span>
+            <span>Wayland &amp; X11</span>
+            <span aria-hidden="true">·</span>
+            <span>AppImage, .deb, .rpm, .tar.gz</span>
+            <span aria-hidden="true">·</span>
+            <span>Open Source</span>
+          </div>
+
+          <h1>GitHub Desktop, built natively for Linux workflows.</h1>
+
+          <p class="hero-lead">
+            Stage individual hunks, inspect unified or side-by-side diffs, manage branches and
+            stashes, edit files inline, and run Git CLI commands in a fast standalone Electron
+            application tuned for GNOME, KDE Plasma, Hyprland, and Sway.
+          </p>
+
+          <div class="hero-actions">
+            <a href="#install" class="btn-primary">Install on Linux</a>
+            <a href="#build" class="hero-link">Build from source</a>
+          </div>
+
+          <div class="app-window" aria-label="GitDesk diff interface preview">
+            <div class="window-bar">
+              <div class="window-meta">
+                <span><strong>hyprland-dots</strong></span>
+                <span aria-hidden="true">/</span>
+                <span>main</span>
+                <span aria-hidden="true">·</span>
+                <span>hypr/hyprland.conf</span>
+              </div>
+              <div class="segmented" role="tablist" aria-label="Diff view mode">
+                <button
+                  type="button"
+                  id="btn-unified"
+                  class="active"
+                  role="tab"
+                  aria-selected="true"
+                >
+                  Unified
+                </button>
+                <button type="button" id="btn-split" role="tab" aria-selected="false">
+                  Split
+                </button>
+              </div>
+            </div>
+
+            <div class="window-body">
+              <div class="window-sidebar">
+                <div class="sidebar-heading">3 changed files</div>
+                <div class="file-item selected">
+                  <span>hypr/hyprland.conf</span>
+                  <span>M</span>
+                </div>
+                <div class="file-item">
+                  <span>waybar/style.css</span>
+                  <span>M</span>
+                </div>
+                <div class="file-item">
+                  <span>scripts/screenshot.sh</span>
+                  <span>U</span>
+                </div>
+              </div>
+
+              <div class="diff-pane">
+                <div class="hunk-bar">
+                  <span>@@ -1,6 +1,8 @@ general compositor settings</span>
+                  <span>+4 -2</span>
+                </div>
+
+                <table class="diff-table" id="diff-unified">
+                  <tbody>
+                    <tr>
+                      <td class="ln">1</td>
+                      <td class="ln">1</td>
+                      <td>  # Hyprland Linux Compositor Configuration</td>
+                    </tr>
+                    <tr class="del">
+                      <td class="ln">2</td>
+                      <td class="ln"></td>
+                      <td>- monitor=DP-1,3840x2160@144,0x0,1.5</td>
+                    </tr>
+                    <tr class="add">
+                      <td class="ln"></td>
+                      <td class="ln">2</td>
+                      <td>+ monitor=DP-1,3840x2160@144,0x0,1.5,vrr,1</td>
+                    </tr>
+                    <tr>
+                      <td class="ln">3</td>
+                      <td class="ln">3</td>
+                      <td>  general {</td>
+                    </tr>
+                    <tr class="del">
+                      <td class="ln">4</td>
+                      <td class="ln"></td>
+                      <td>-     gaps_in = 4</td>
+                    </tr>
+                    <tr class="add">
+                      <td class="ln"></td>
+                      <td class="ln">4</td>
+                      <td>+     gaps_in = 6</td>
+                    </tr>
+                    <tr class="add">
+                      <td class="ln"></td>
+                      <td class="ln">5</td>
+                      <td>+     resize_on_border = true</td>
+                    </tr>
+                    <tr>
+                      <td class="ln">5</td>
+                      <td class="ln">6</td>
+                      <td>  }</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table class="diff-table hidden" id="diff-split">
+                  <tbody>
+                    <tr>
+                      <td class="ln">1</td>
+                      <td># Hyprland Linux Compositor Configuration</td>
+                      <td class="ln">1</td>
+                      <td># Hyprland Linux Compositor Configuration</td>
+                    </tr>
+                    <tr>
+                      <td class="ln" style="background: var(--del-gutter); color: var(--del-text)">2</td>
+                      <td style="background: var(--del-bg)">- monitor=DP-1,3840x2160@144,0x0,1.5</td>
+                      <td class="ln" style="background: var(--add-gutter); color: var(--add-text)">2</td>
+                      <td style="background: var(--add-bg)">+ monitor=DP-1,3840x2160@144,0x0,1.5,vrr,1</td>
+                    </tr>
+                    <tr>
+                      <td class="ln">3</td>
+                      <td>general {</td>
+                      <td class="ln">3</td>
+                      <td>general {</td>
+                    </tr>
+                    <tr>
+                      <td class="ln" style="background: var(--del-gutter); color: var(--del-text)">4</td>
+                      <td style="background: var(--del-bg)">-     gaps_in = 4</td>
+                      <td class="ln" style="background: var(--add-gutter); color: var(--add-text)">4</td>
+                      <td style="background: var(--add-bg)">+     gaps_in = 6</td>
+                    </tr>
+                    <tr>
+                      <td class="ln"></td>
+                      <td></td>
+                      <td class="ln" style="background: var(--add-gutter); color: var(--add-text)">5</td>
+                      <td style="background: var(--add-bg)">+     resize_on_border = true</td>
+                    </tr>
+                    <tr>
+                      <td class="ln">5</td>
+                      <td>}</td>
+                      <td class="ln">6</td>
+                      <td>}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="features">
+        <div class="container">
+          <div class="section-header">
+            <h2>Everything daily Git work requires, without leaving your desktop.</h2>
+            <p>
+              GitDesk talks directly to your system Git binary and local Linux filesystem with zero
+              cloud account lock-in.
+            </p>
+          </div>
+
+          <div class="bento-grid">
+            <article class="bento-card span-2">
+              <div>
+                <h3>01. Hunk-Level Staging &amp; Unified or Split Diffs</h3>
+                <p>
+                  Review working tree changes and historical commits in unified or side-by-side
+                  split layouts. Stage, unstage, or discard individual hunks directly via Git patch
+                  application, and commit with amend and Signed-off-by (-s) support.
+                </p>
+              </div>
+              <div class="bento-foot">git apply --cached · git commit --amend --signoff</div>
+            </article>
+
+            <article class="bento-card">
+              <div>
+                <h3>02. Native Linux Desktop Shell</h3>
+                <p>
+                  Ozone Wayland/X11 auto-detection, native GTK/KDE directory chooser for opening any
+                  local repository, system file manager integration, and Adwaita-inspired light and
+                  dark themes.
+                </p>
+              </div>
+              <div class="bento-foot">Electron · Wayland · X11</div>
+            </article>
+
+            <article class="bento-card">
+              <div>
+                <h3>03. Branches, Stashes &amp; History</h3>
+                <p>
+                  Switch branches, create tags, merge or rebase locally, inspect stash diffs before
+                  popping, and revert or cherry-pick commits straight from the commit log.
+                </p>
+              </div>
+              <div class="bento-foot">checkout · merge · rebase · stash · cherry-pick</div>
+            </article>
+
+            <article class="bento-card span-2">
+              <div>
+                <h3>04. Integrated Git Console &amp; Inline File Editor</h3>
+                <p>
+                  Every GUI action logs the exact Linux Git command and execution time in a
+                  collapsible console drawer where you can also run queries directly. Edit or create
+                  repository files inline and inspect updated diffs immediately on save.
+                </p>
+              </div>
+              <div class="bento-foot">Live command history · Ctrl+` console · Ctrl+S save</div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="install">
+        <div class="container">
+          <div class="section-header">
+            <h2>Install on your Linux distribution</h2>
+            <p>
+              Download prebuilt packages from the repository's GitHub Actions or Releases page, or
+              compile packages locally with one script.
+            </p>
+          </div>
+
+          <div class="install-panel">
+            <div class="install-bar">
+              <div class="segmented" role="tablist" aria-label="Linux package format">
+                <button type="button" class="active" data-pkg="appimage">AppImage</button>
+                <button type="button" data-pkg="deb">Debian / Ubuntu (.deb)</button>
+                <button type="button" data-pkg="rpm">Fedora / RHEL (.rpm)</button>
+                <button type="button" data-pkg="source">Build from Source</button>
+              </div>
+              <button type="button" class="copy-btn" id="copy-install-btn">Copy commands</button>
+            </div>
+
+            <div class="install-body">
+              <p class="install-note" id="install-note">
+                Portable single-file binary compatible with Arch, Ubuntu, Fedora, openSUSE, and
+                NixOS.
+              </p>
+              <pre class="code-box"><code id="install-code">chmod +x GitDesk-for-Linux-1.0.0.AppImage
+./GitDesk-for-Linux-1.0.0.AppImage</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="shortcuts">
+        <div class="container">
+          <div class="section-header">
+            <h2>Keyboard-first navigation</h2>
+            <p>Standard Linux desktop accelerators built into both the UI and native menu bar.</p>
+          </div>
+
+          <table class="shortcuts-table">
+            <tbody>
+              <tr>
+                <td>Switch or filter repositories</td>
+                <td><kbd>Ctrl + T</kbd></td>
+              </tr>
+              <tr>
+                <td>Switch, create, or merge branches</td>
+                <td><kbd>Ctrl + B</kbd></td>
+              </tr>
+              <tr>
+                <td>Commit staged changes</td>
+                <td><kbd>Ctrl + Enter</kbd></td>
+              </tr>
+              <tr>
+                <td>Fetch, pull, or push origin</td>
+                <td><kbd>Ctrl + Shift + P</kbd></td>
+              </tr>
+              <tr>
+                <td>Toggle integrated Git Console</td>
+                <td><kbd>Ctrl + `</kbd></td>
+              </tr>
+              <tr>
+                <td>Add existing local Git repository folder (Electron)</td>
+                <td><kbd>Ctrl + O</kbd></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="block" id="build">
+        <div class="container">
+          <div class="section-header">
+            <h2>Build standalone packages locally</h2>
+            <p>
+              Requires Node.js 20+, npm, and Git 2.30+. Outputs AppImage, .deb, .rpm, and .tar.gz
+              installers into the release directory.
+            </p>
+          </div>
+
+          <pre class="code-box"><code>git clone https://github.com/&lt;your-username&gt;/gitdesk-linux.git
+cd gitdesk-linux
+chmod +x build-linux.sh
+./build-linux.sh</code></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <div>GitDesk for Linux · Built for Linux developers</div>
+        <div class="footer-links">
+          <a href="#features">Capabilities</a>
+          <a href="#install">Install</a>
+          <a href="#build">Source Build</a>
+          <button type="button" class="copy-btn" id="theme-toggle">Switch to Light</button>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        const html = document.documentElement;
+        const themeBtn = document.getElementById('theme-toggle');
+        themeBtn.addEventListener('click', function () {
+          const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          html.setAttribute('data-theme', next);
+          themeBtn.textContent = next === 'dark' ? 'Switch to Light' : 'Switch to Dark';
+        });
+
+        const btnUnified = document.getElementById('btn-unified');
+        const btnSplit = document.getElementById('btn-split');
+        const diffUnified = document.getElementById('diff-unified');
+        const diffSplit = document.getElementById('diff-split');
+
+        btnUnified.addEventListener('click', function () {
+          btnUnified.classList.add('active');
+          btnSplit.classList.remove('active');
+          btnUnified.setAttribute('aria-selected', 'true');
+          btnSplit.setAttribute('aria-selected', 'false');
+          diffUnified.classList.remove('hidden');
+          diffSplit.classList.add('hidden');
+        });
+
+        btnSplit.addEventListener('click', function () {
+          btnSplit.classList.add('active');
+          btnUnified.classList.remove('active');
+          btnSplit.setAttribute('aria-selected', 'true');
+          btnUnified.setAttribute('aria-selected', 'false');
+          diffSplit.classList.remove('hidden');
+          diffUnified.classList.add('hidden');
+        });
+
+        const pkgSnippets = {
+          appimage: {
+            note: 'Portable single-file binary compatible with Arch, Ubuntu, Fedora, openSUSE, and NixOS.',
+            code: 'chmod +x GitDesk-for-Linux-1.0.0.AppImage\n./GitDesk-for-Linux-1.0.0.AppImage',
+          },
+          deb: {
+            note: 'Native Debian package with desktop menu entry and system Git dependency.',
+            code: 'sudo apt install ./gitdesk-linux_1.0.0_amd64.deb\ngitdesk-linux',
+          },
+          rpm: {
+            note: 'Native RPM package for Fedora, RHEL, CentOS Stream, and openSUSE.',
+            code: 'sudo dnf install ./gitdesk-linux-1.0.0.x86_64.rpm\ngitdesk-linux',
+          },
+          source: {
+            note: 'Clone the repository and build all Linux Electron packages locally.',
+            code: 'npm install\nnpm run electron:dev\n# Or package installers:\n./build-linux.sh',
+          },
+        };
+
+        const pkgButtons = document.querySelectorAll('[data-pkg]');
+        const installNote = document.getElementById('install-note');
+        const installCode = document.getElementById('install-code');
+        const copyBtn = document.getElementById('copy-install-btn');
+
+        pkgButtons.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            pkgButtons.forEach(function (b) {
+              b.classList.remove('active');
+            });
+            btn.classList.add('active');
+            const key = btn.getAttribute('data-pkg');
+            const entry = pkgSnippets[key] || pkgSnippets.appimage;
+            installNote.textContent = entry.note;
+            installCode.textContent = entry.code;
+          });
+        });
+
+        copyBtn.addEventListener('click', function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(installCode.textContent || '');
+            copyBtn.textContent = 'Copied';
+            setTimeout(function () {
+              copyBtn.textContent = 'Copy commands';
+            }, 1500);
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
