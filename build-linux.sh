@@ -27,19 +27,19 @@ npm run electron:build:main
 echo "==> Packaging Linux standalone Electron build ($TARGET)..."
 case "$TARGET" in
   all)
-    npx electron-builder --config electron-builder.yml --linux
+    npx electron-builder --config electron-builder.yml --linux --publish never
     ;;
   appimage|AppImage)
-    npx electron-builder --config electron-builder.yml --linux AppImage
+    npx electron-builder --config electron-builder.yml --linux AppImage --publish never
     ;;
   deb)
-    npx electron-builder --config electron-builder.yml --linux deb
+    npx electron-builder --config electron-builder.yml --linux deb --publish never
     ;;
   rpm)
-    npx electron-builder --config electron-builder.yml --linux rpm
+    npx electron-builder --config electron-builder.yml --linux rpm --publish never
     ;;
   tar.gz|tar)
-    npx electron-builder --config electron-builder.yml --linux tar.gz
+    npx electron-builder --config electron-builder.yml --linux tar.gz --publish never
     ;;
   *)
     echo "Usage: ./build-linux.sh [all|appimage|deb|rpm|tar.gz]" >&2

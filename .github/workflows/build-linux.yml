@@ -1,4 +1,4 @@
-name: Build Linux Electron App
+name: Build & Release Linux Electron App
 
 on:
   push:
@@ -7,9 +7,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional version tag (e.g. v1.0.0) to publish a public GitHub Release for the GitHub Pages download site"
+        required: false
+        default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-linux:
@@ -35,7 +40,16 @@ jobs:
       - name: Build Linux AppImage, deb, rpm, and tar.gz
         run: npm run dist:linux
 
-      - name: Upload Linux installers
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          shopt -s nullglob
+          cd release
+          sha256sum *.AppImage *.deb *.rpm *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload Linux installers as workflow artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gitdesk-linux-installers
@@ -44,4 +58,22 @@ jobs:
             release/*.deb
             release/*.rpm
             release/*.tar.gz
-          if-no-files-found: error
+            release/SHA256SUMS.txt
+          if-no-files-found: warn
+
+      - name: Publish GitHub Release (on v* tag or manual release_tag)
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+        run: |
+          shopt -s nullglob
+          FILES=(release/*.AppImage release/*.deb release/*.rpm release/*.tar.gz release/SHA256SUMS.txt)
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG_NAME" "${FILES[@]}" \
+              --title "GitDesk for Linux $TAG_NAME" \
+              --notes "Standalone Linux builds (AppImage, .deb, .rpm, .tar.gz) with SHA256 checksums."
+          fi

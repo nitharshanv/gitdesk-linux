@@ -15,9 +15,12 @@ files:
   - "!.gitdesk-repos/**/*"
 
 asar: true
+publish: null
 
 linux:
   executableName: gitdesk-linux
+  artifactName: gitdesk-linux-${version}-${arch}.${ext}
+  syncDesktopName: true
   category: Development
   icon: build/icon.png
   maintainer: GitDesk Contributors <maintainers@gitdesk.dev>

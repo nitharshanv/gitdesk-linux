@@ -6,6 +6,7 @@
   "version": "1.0.0",
   "type": "module",
   "main": "dist-electron/main.cjs",
+  "desktopName": "gitdesk-linux.desktop",
   "author": "GitDesk Contributors",
   "scripts": {
     "dev": "tsx server.ts",
@@ -17,10 +18,10 @@
     "electron:build:main": "esbuild electron/main.ts --bundle --platform=node --format=cjs --external:electron --external:vite --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/preload.cjs",
     "electron:dev": "node scripts/dev-electron.mjs",
     "electron:start": "npm run build && npm run electron:build:main && electron dist-electron/main.cjs",
-    "dist:linux": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux",
-    "dist:linux:appimage": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux AppImage",
-    "dist:linux:deb": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux deb",
-    "dist:linux:rpm": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux rpm"
+    "dist:linux": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux --publish never",
+    "dist:linux:appimage": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux AppImage --publish never",
+    "dist:linux:deb": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux deb --publish never",
+    "dist:linux:rpm": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux rpm --publish never"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

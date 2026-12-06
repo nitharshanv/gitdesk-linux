@@ -6,7 +6,7 @@
     <title>GitDesk for Linux — Visual Git Client for Linux Desktops</title>
     <meta
       name="description"
-      content="A lightweight, native-style GitHub Desktop clone for Linux with live unified and split diffs, hunk staging, branch management, stashing, commit history, and an integrated Git console."
+      content="Download GitDesk for Linux: a lightweight, native-style GitHub Desktop client with unified and split diffs, hunk staging, branch management, stashing, and an integrated Git console."
     />
     <meta property="og:title" content="GitDesk for Linux — Visual Git Client for Linux Desktops" />
     <meta
@@ -161,7 +161,7 @@
         border-radius: 8px;
         white-space: nowrap;
         flex-shrink: 0;
-        transition: background-color 160ms ease, transform 160ms ease;
+        transition: background-color 160ms ease;
       }
 
       .btn-primary:hover {
@@ -173,20 +173,21 @@
         align-items: center;
         justify-content: center;
         gap: 8px;
-        padding: 10px 18px;
-        font-size: 14px;
+        padding: 9px 16px;
+        font-size: 13px;
         font-weight: 600;
         color: var(--text);
-        background: var(--surface);
+        background: var(--bg);
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 7px;
         white-space: nowrap;
         flex-shrink: 0;
-        transition: background-color 160ms ease, border-color 160ms ease;
+        transition: border-color 160ms ease, color 160ms ease;
       }
 
       .btn-secondary:hover {
-        border-color: var(--text-muted);
+        border-color: var(--accent);
+        color: var(--accent);
       }
 
       /* Hero Section */
@@ -202,6 +203,7 @@
         align-items: center;
         gap: 10px;
         margin-bottom: 18px;
+        font-variant-numeric: tabular-nums;
       }
 
       .hero h1 {
@@ -226,7 +228,7 @@
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 16px;
+        gap: 18px;
         margin-bottom: 48px;
       }
 
@@ -234,7 +236,7 @@
         font-size: 14px;
         font-weight: 600;
         color: var(--text);
-        padding: 10px 4px;
+        padding: 10px 2px;
         border-bottom: 1px solid var(--border);
         transition: border-color 160ms ease, color 160ms ease;
       }
@@ -266,7 +268,7 @@
       .window-meta {
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: 12px;
         min-width: 0;
         font-family: var(--font-mono);
         font-size: 12px;
@@ -408,12 +410,12 @@
       }
 
       .section-header {
-        max-width: 660px;
-        margin-bottom: 40px;
+        max-width: 680px;
+        margin-bottom: 36px;
       }
 
       .section-header h2 {
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         font-size: clamp(1.5rem, 2.5vw, 2.15rem);
         letter-spacing: -0.025em;
         line-height: 1.2;
@@ -424,6 +426,45 @@
         margin: 0;
         color: var(--text-muted);
         font-size: 15px;
+      }
+
+      /* Release Download Grid */
+      .download-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 16px;
+        margin-bottom: 28px;
+      }
+
+      .download-card {
+        padding: 22px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .download-card h3 {
+        margin: 0 0 6px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .download-card p {
+        margin: 0;
+        font-size: 13px;
+        color: var(--text-muted);
+        line-height: 1.5;
+      }
+
+      .download-meta {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--text-muted);
+        font-variant-numeric: tabular-nums;
       }
 
       /* Asymmetric Bento Capabilities */
@@ -449,7 +490,7 @@
       }
 
       .bento-card h3 {
-        margin: 0;
+        margin: 0 0 8px;
         font-size: 18px;
         font-weight: 600;
         letter-spacing: -0.015em;
@@ -500,7 +541,6 @@
       }
 
       .code-box {
-        position: relative;
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 8px;
@@ -512,23 +552,7 @@
         margin: 0;
       }
 
-      .copy-btn {
-        padding: 6px 12px;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--text);
-        background: var(--bg);
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        white-space: nowrap;
-      }
-
-      .copy-btn:hover {
-        border-color: var(--accent);
-        color: var(--accent);
-      }
-
-      /* Shortcuts Grid */
+      /* Shortcuts Table */
       .shortcuts-table {
         width: 100%;
         border-collapse: collapse;
@@ -581,6 +605,12 @@
         color: var(--text);
       }
 
+      @media (max-width: 960px) {
+        .download-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+
       @media (max-width: 860px) {
         .nav-links {
           display: none;
@@ -599,6 +629,12 @@
           grid-column: span 1;
         }
       }
+
+      @media (max-width: 560px) {
+        .download-grid {
+          grid-template-columns: 1fr;
+        }
+      }
     </style>
   </head>
   <body>
@@ -606,12 +642,12 @@
       <div class="container topbar-inner">
         <a href="#top" class="brand">GitDesk</a>
         <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#download">Downloads</a>
           <a href="#features">Capabilities</a>
-          <a href="#install">Install</a>
           <a href="#shortcuts">Shortcuts</a>
           <a href="#build">Build</a>
         </nav>
-        <a href="#install" class="btn-primary">Download for Linux</a>
+        <a href="#download" class="btn-primary">Download for Linux</a>
       </div>
     </header>
 
@@ -619,13 +655,13 @@
       <section class="hero">
         <div class="container">
           <div class="hero-meta">
-            <span>Version 1.0.0</span>
+            <span id="release-version">Release v1.0.0</span>
             <span aria-hidden="true">·</span>
             <span>Wayland &amp; X11</span>
             <span aria-hidden="true">·</span>
             <span>AppImage, .deb, .rpm, .tar.gz</span>
             <span aria-hidden="true">·</span>
-            <span>Open Source</span>
+            <span id="release-date">Linux x64 &amp; arm64</span>
           </div>
 
           <h1>GitHub Desktop, built natively for Linux workflows.</h1>
@@ -637,8 +673,8 @@
           </p>
 
           <div class="hero-actions">
-            <a href="#install" class="btn-primary">Install on Linux</a>
-            <a href="#build" class="hero-link">Build from source</a>
+            <a href="#download" class="btn-primary" id="hero-download-cta">Download for Linux</a>
+            <a href="#build" class="hero-link" id="hero-repo-link">View source &amp; releases</a>
           </div>
 
           <div class="app-window" aria-label="GitDesk diff interface preview">
@@ -780,6 +816,84 @@
         </div>
       </section>
 
+      <section class="block" id="download">
+        <div class="container">
+          <div class="section-header">
+            <h2>Download for Linux</h2>
+            <p id="download-subtitle">
+              Choose your preferred Linux package format. When published via GitHub Releases, these
+              buttons automatically link directly to the latest tagged installers.
+            </p>
+          </div>
+
+          <div class="download-grid">
+            <article class="download-card">
+              <div>
+                <h3>AppImage</h3>
+                <p>Portable single binary for Arch, Ubuntu, Fedora, openSUSE, and NixOS.</p>
+              </div>
+              <div>
+                <div class="download-meta" id="meta-appimage">x86_64 · Universal Linux</div>
+              </div>
+              <a href="#install-commands" class="btn-primary" id="dl-appimage">Download AppImage</a>
+            </article>
+
+            <article class="download-card">
+              <div>
+                <h3>Debian / Ubuntu</h3>
+                <p>Native .deb package with desktop menu entry and Git dependency.</p>
+              </div>
+              <div>
+                <div class="download-meta" id="meta-deb">amd64 · APT package</div>
+              </div>
+              <a href="#install-commands" class="btn-secondary" id="dl-deb">Download .deb</a>
+            </article>
+
+            <article class="download-card">
+              <div>
+                <h3>Fedora / RHEL</h3>
+                <p>Native .rpm package for Fedora Workstation, CentOS Stream, and openSUSE.</p>
+              </div>
+              <div>
+                <div class="download-meta" id="meta-rpm">x86_64 · DNF / RPM</div>
+              </div>
+              <a href="#install-commands" class="btn-secondary" id="dl-rpm">Download .rpm</a>
+            </article>
+
+            <article class="download-card">
+              <div>
+                <h3>Tarball Archive</h3>
+                <p>Prebuilt .tar.gz archive for custom /opt or home-directory installs.</p>
+              </div>
+              <div>
+                <div class="download-meta" id="meta-targz">x86_64 · .tar.gz</div>
+              </div>
+              <a href="#install-commands" class="btn-secondary" id="dl-targz">Download .tar.gz</a>
+            </article>
+          </div>
+
+          <div class="install-panel" id="install-commands">
+            <div class="install-bar">
+              <div class="segmented" role="tablist" aria-label="Linux install instructions">
+                <button type="button" class="active" data-pkg="appimage">AppImage</button>
+                <button type="button" data-pkg="deb">Debian / Ubuntu (.deb)</button>
+                <button type="button" data-pkg="rpm">Fedora / RHEL (.rpm)</button>
+                <button type="button" data-pkg="source">Build from Source</button>
+              </div>
+              <button type="button" class="btn-secondary" id="copy-install-btn">Copy commands</button>
+            </div>
+
+            <div class="install-body">
+              <p class="install-note" id="install-note">
+                Mark the downloaded AppImage executable and launch it directly.
+              </p>
+              <pre class="code-box"><code id="install-code">chmod +x GitDesk-for-Linux-1.0.0.AppImage
+./GitDesk-for-Linux-1.0.0.AppImage</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="block" id="features">
         <div class="container">
           <div class="section-header">
@@ -841,39 +955,6 @@
         </div>
       </section>
 
-      <section class="block" id="install">
-        <div class="container">
-          <div class="section-header">
-            <h2>Install on your Linux distribution</h2>
-            <p>
-              Download prebuilt packages from the repository's GitHub Actions or Releases page, or
-              compile packages locally with one script.
-            </p>
-          </div>
-
-          <div class="install-panel">
-            <div class="install-bar">
-              <div class="segmented" role="tablist" aria-label="Linux package format">
-                <button type="button" class="active" data-pkg="appimage">AppImage</button>
-                <button type="button" data-pkg="deb">Debian / Ubuntu (.deb)</button>
-                <button type="button" data-pkg="rpm">Fedora / RHEL (.rpm)</button>
-                <button type="button" data-pkg="source">Build from Source</button>
-              </div>
-              <button type="button" class="copy-btn" id="copy-install-btn">Copy commands</button>
-            </div>
-
-            <div class="install-body">
-              <p class="install-note" id="install-note">
-                Portable single-file binary compatible with Arch, Ubuntu, Fedora, openSUSE, and
-                NixOS.
-              </p>
-              <pre class="code-box"><code id="install-code">chmod +x GitDesk-for-Linux-1.0.0.AppImage
-./GitDesk-for-Linux-1.0.0.AppImage</code></pre>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section class="block" id="shortcuts">
         <div class="container">
           <div class="section-header">
@@ -922,7 +1003,7 @@
             </p>
           </div>
 
-          <pre class="code-box"><code>git clone https://github.com/&lt;your-username&gt;/gitdesk-linux.git
+          <pre class="code-box"><code id="build-code">git clone https://github.com/&lt;your-username&gt;/gitdesk-linux.git
 cd gitdesk-linux
 chmod +x build-linux.sh
 ./build-linux.sh</code></pre>
@@ -932,12 +1013,13 @@ chmod +x build-linux.sh
 
     <footer>
       <div class="container footer-inner">
-        <div>GitDesk for Linux · Built for Linux developers</div>
+        <div>GitDesk for Linux · Open-source visual Git client</div>
         <div class="footer-links">
+          <a href="#download">Downloads</a>
           <a href="#features">Capabilities</a>
-          <a href="#install">Install</a>
           <a href="#build">Source Build</a>
-          <button type="button" class="copy-btn" id="theme-toggle">Switch to Light</button>
+          <a href="#download" id="footer-releases-link">Releases</a>
+          <button type="button" class="btn-secondary" id="theme-toggle">Switch to Light</button>
         </div>
       </div>
     </footer>
@@ -977,19 +1059,19 @@ chmod +x build-linux.sh
 
         const pkgSnippets = {
           appimage: {
-            note: 'Portable single-file binary compatible with Arch, Ubuntu, Fedora, openSUSE, and NixOS.',
+            note: 'Mark the downloaded AppImage executable and launch it directly.',
             code: 'chmod +x GitDesk-for-Linux-1.0.0.AppImage\n./GitDesk-for-Linux-1.0.0.AppImage',
           },
           deb: {
-            note: 'Native Debian package with desktop menu entry and system Git dependency.',
+            note: 'Install the native Debian/Ubuntu package with APT.',
             code: 'sudo apt install ./gitdesk-linux_1.0.0_amd64.deb\ngitdesk-linux',
           },
           rpm: {
-            note: 'Native RPM package for Fedora, RHEL, CentOS Stream, and openSUSE.',
+            note: 'Install the native RPM package on Fedora, RHEL, or openSUSE.',
             code: 'sudo dnf install ./gitdesk-linux-1.0.0.x86_64.rpm\ngitdesk-linux',
           },
           source: {
-            note: 'Clone the repository and build all Linux Electron packages locally.',
+            note: 'Clone the repository and run or package the Electron app locally.',
             code: 'npm install\nnpm run electron:dev\n# Or package installers:\n./build-linux.sh',
           },
         };
@@ -1021,6 +1103,138 @@ chmod +x build-linux.sh
             }, 1500);
           }
         });
+
+        // Auto-detect GitHub Pages host (<owner>.github.io/<repo>) and hydrate live Release download links
+        function isSafeGitHubDownloadUrl(rawUrl) {
+          try {
+            const parsed = new URL(rawUrl);
+            if (parsed.protocol !== 'https:') return false;
+            const h = parsed.hostname.toLowerCase();
+            return (
+              h === 'github.com' ||
+              h.endsWith('.githubusercontent.com')
+            );
+          } catch {
+            return false;
+          }
+        }
+
+        function formatBytes(bytes) {
+          if (!bytes || typeof bytes !== 'number') return '';
+          const mb = bytes / (1024 * 1024);
+          return mb.toFixed(1) + ' MB';
+        }
+
+        const host = window.location.hostname.toLowerCase();
+        if (host.endsWith('.github.io')) {
+          const owner = host.slice(0, -'.github.io'.length);
+          const segments = window.location.pathname.split('/').filter(Boolean);
+          const repo = segments[0] || 'gitdesk-linux';
+          if (/^[a-zA-Z0-9._-]+$/.test(owner) && /^[a-zA-Z0-9._-]+$/.test(repo)) {
+            const repoUrl = 'https://github.com/' + owner + '/' + repo;
+            const releasesUrl = repoUrl + '/releases';
+
+            const heroRepoLink = document.getElementById('hero-repo-link');
+            const footerRelLink = document.getElementById('footer-releases-link');
+            const buildCode = document.getElementById('build-code');
+            heroRepoLink.setAttribute('href', repoUrl);
+            heroRepoLink.setAttribute('target', '_blank');
+            heroRepoLink.setAttribute('rel', 'noopener noreferrer');
+            footerRelLink.setAttribute('href', releasesUrl);
+            footerRelLink.setAttribute('target', '_blank');
+            footerRelLink.setAttribute('rel', 'noopener noreferrer');
+            buildCode.textContent =
+              'git clone ' + repoUrl + '.git\ncd ' + repo + '\nchmod +x build-linux.sh\n./build-linux.sh';
+
+            // Default fallback links to GitHub Releases page until an asset matches
+            ['dl-appimage', 'dl-deb', 'dl-rpm', 'dl-targz'].forEach(function (id) {
+              const el = document.getElementById(id);
+              if (el) {
+                el.setAttribute('href', releasesUrl);
+                el.setAttribute('target', '_blank');
+                el.setAttribute('rel', 'noopener noreferrer');
+              }
+            });
+
+            fetch('https://api.github.com/repos/' + owner + '/' + repo + '/releases/latest')
+              .then(function (r) {
+                return r.ok ? r.json() : null;
+              })
+              .then(function (release) {
+                if (!release || !Array.isArray(release.assets)) return;
+                if (typeof release.tag_name === 'string') {
+                  document.getElementById('release-version').textContent = 'Release ' + release.tag_name;
+                }
+                if (typeof release.published_at === 'string') {
+                  const dt = new Date(release.published_at);
+                  if (!Number.isNaN(dt.getTime())) {
+                    document.getElementById('release-date').textContent =
+                      'Published ' + dt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+                  }
+                }
+
+                const findAsset = function (predicate) {
+                  return release.assets.find(function (a) {
+                    return a && typeof a.name === 'string' && predicate(a.name.toLowerCase());
+                  });
+                };
+
+                const mapping = [
+                  {
+                    asset: findAsset(function (n) { return n.endsWith('.appimage') && !n.includes('arm64'); }) || findAsset(function (n) { return n.endsWith('.appimage'); }),
+                    btnId: 'dl-appimage',
+                    metaId: 'meta-appimage',
+                    label: 'AppImage',
+                  },
+                  {
+                    asset: findAsset(function (n) { return n.endsWith('.deb') && !n.includes('arm64'); }) || findAsset(function (n) { return n.endsWith('.deb'); }),
+                    btnId: 'dl-deb',
+                    metaId: 'meta-deb',
+                    label: '.deb',
+                  },
+                  {
+                    asset: findAsset(function (n) { return n.endsWith('.rpm'); }),
+                    btnId: 'dl-rpm',
+                    metaId: 'meta-rpm',
+                    label: '.rpm',
+                  },
+                  {
+                    asset: findAsset(function (n) { return n.endsWith('.tar.gz'); }),
+                    btnId: 'dl-targz',
+                    metaId: 'meta-targz',
+                    label: '.tar.gz',
+                  },
+                ];
+
+                mapping.forEach(function (item) {
+                  if (!item.asset || !isSafeGitHubDownloadUrl(item.asset.browser_download_url)) return;
+                  const btn = document.getElementById(item.btnId);
+                  const meta = document.getElementById(item.metaId);
+                  if (btn) {
+                    btn.setAttribute('href', item.asset.browser_download_url);
+                    btn.textContent = 'Download ' + item.label;
+                  }
+                  if (meta) {
+                    meta.textContent = item.asset.name + (item.asset.size ? ' · ' + formatBytes(item.asset.size) : '');
+                  }
+                });
+
+                const appImageAsset = mapping[0].asset;
+                if (appImageAsset && isSafeGitHubDownloadUrl(appImageAsset.browser_download_url)) {
+                  const heroCta = document.getElementById('hero-download-cta');
+                  heroCta.setAttribute('href', appImageAsset.browser_download_url);
+                  heroCta.textContent = 'Download AppImage (' + (release.tag_name || 'Latest') + ')';
+                  pkgSnippets.appimage.code = 'chmod +x ' + appImageAsset.name + '\n./' + appImageAsset.name;
+                  if (document.querySelector('[data-pkg="appimage"].active')) {
+                    installCode.textContent = pkgSnippets.appimage.code;
+                  }
+                }
+              })
+              .catch(function () {
+                // Keep default Releases page links
+              });
+          }
+        }
       })();
     </script>
   </body>
