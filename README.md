@@ -15,27 +15,39 @@ npm install
 npm run electron:dev
 ```
 
-## Build & Run Standalone Electron App Locally
+## Build Linux Installers Locally
+
+Use the included build script (uses `electron-builder.yml`):
 
 ```bash
-npm run electron:start
+chmod +x build-linux.sh
+
+# Build all targets (AppImage, deb, rpm, tar.gz) into ./release
+./build-linux.sh
+
+# Or build a specific package format
+./build-linux.sh appimage
+./build-linux.sh deb
+./build-linux.sh rpm
 ```
 
-## Package Linux Installers (`.AppImage`, `.deb`, `.rpm`, `.tar.gz`)
+Or via npm scripts:
 
 ```bash
-# Build all Linux targets into ./release
 npm run dist:linux
-
-# Or build a single target
 npm run dist:linux:appimage
 npm run dist:linux:deb
+npm run dist:linux:rpm
 ```
 
-Installers will be output to the `release/` directory:
+Installers will be output to `release/`:
 - **AppImage**: `chmod +x release/GitDesk*.AppImage && ./release/GitDesk*.AppImage`
 - **Debian / Ubuntu**: `sudo apt install ./release/gitdesk-linux_*.deb`
 - **Fedora / RHEL**: `sudo dnf install ./release/gitdesk-linux-*.rpm`
+
+## Automated GitHub Actions Builds
+
+Pushing to `main` (or manually triggering the workflow under **Actions → Build Linux Electron App**) automatically builds and attaches `.AppImage`, `.deb`, `.rpm`, and `.tar.gz` artifacts ready to download directly from GitHub.
 
 ## Run as Local Web App (Browser Mode)
 

@@ -17,40 +17,10 @@
     "electron:build:main": "esbuild electron/main.ts --bundle --platform=node --format=cjs --external:electron --external:vite --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/preload.cjs",
     "electron:dev": "node scripts/dev-electron.mjs",
     "electron:start": "npm run build && npm run electron:build:main && electron dist-electron/main.cjs",
-    "dist:linux": "npm run build && npm run electron:build:main && electron-builder --linux",
-    "dist:linux:appimage": "npm run build && npm run electron:build:main && electron-builder --linux AppImage",
-    "dist:linux:deb": "npm run build && npm run electron:build:main && electron-builder --linux deb"
-  },
-  "build": {
-    "appId": "dev.gitdesk.linux",
-    "productName": "GitDesk for Linux",
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**/*",
-      "dist-electron/**/*",
-      "build/icon.png",
-      "package.json"
-    ],
-    "linux": {
-      "executableName": "gitdesk-linux",
-      "category": "Development",
-      "icon": "build/icon.png",
-      "desktop": {
-        "Name": "GitDesk for Linux",
-        "Comment": "Visual Git Client for Linux",
-        "Categories": "Development;RevisionControl;",
-        "StartupWMClass": "gitdesk-linux"
-      },
-      "target": [
-        { "target": "AppImage", "arch": ["x64", "arm64"] },
-        { "target": "deb", "arch": ["x64", "arm64"] },
-        { "target": "rpm", "arch": ["x64"] },
-        { "target": "tar.gz", "arch": ["x64"] }
-      ]
-    }
+    "dist:linux": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux",
+    "dist:linux:appimage": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux AppImage",
+    "dist:linux:deb": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux deb",
+    "dist:linux:rpm": "npm run build && npm run electron:build:main && electron-builder --config electron-builder.yml --linux rpm"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

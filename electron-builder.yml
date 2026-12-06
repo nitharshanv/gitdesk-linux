@@ -1,4 +1,4 @@
-appId: dev.linuxcraft.gitdesk
+appId: dev.gitdesk.linux
 productName: GitDesk for Linux
 copyright: Copyright © 2026 GitDesk Contributors
 
@@ -9,9 +9,10 @@ directories:
 files:
   - dist/**/*
   - dist-electron/**/*
-  - electron/**/*
   - build/icon.png
   - package.json
+  - "!node_modules/**/*"
+  - "!.gitdesk-repos/**/*"
 
 asar: true
 
@@ -19,8 +20,19 @@ linux:
   executableName: gitdesk-linux
   category: Development
   icon: build/icon.png
+  maintainer: GitDesk Contributors <maintainers@gitdesk.dev>
   synopsis: Native-style GitHub Desktop client for Linux
-  description: Visual Git client for Linux with live unified and split diffs, hunk staging, branch management, stashing, commit history, and an integrated Git console.
+  description: >-
+    A lightweight standalone Linux Git client with unified and split diffs,
+    hunk-level staging, branch management, stashing, commit history inspection,
+    inline file editing, and an integrated Git console.
+  desktop:
+    entry:
+      Name: GitDesk for Linux
+      Comment: Visual Git Client for Linux
+      Categories: Development;RevisionControl;
+      StartupWMClass: gitdesk-linux
+      Terminal: "false"
   target:
     - target: AppImage
       arch:
@@ -33,10 +45,24 @@ linux:
     - target: rpm
       arch:
         - x64
-  desktop:
-    entry:
-      Name: GitDesk for Linux
-      Comment: Visual Git Client for Linux
-      Categories: Development;RevisionControl;
-      StartupWMClass: gitdesk-linux
-      Keywords: git;github;desktop;diff;version-control;
+    - target: tar.gz
+      arch:
+        - x64
+
+deb:
+  depends:
+    - git
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+
+rpm:
+  depends:
+    - git
+    - gtk3
+    - libnotify
+    - nss
+    - xdg-utils
