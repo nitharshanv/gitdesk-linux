@@ -1,0 +1,42 @@
+appId: dev.linuxcraft.gitdesk
+productName: GitDesk for Linux
+copyright: Copyright © 2026 GitDesk Contributors
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - electron/**/*
+  - build/icon.png
+  - package.json
+
+asar: true
+
+linux:
+  executableName: gitdesk-linux
+  category: Development
+  icon: build/icon.png
+  synopsis: Native-style GitHub Desktop client for Linux
+  description: Visual Git client for Linux with live unified and split diffs, hunk staging, branch management, stashing, commit history, and an integrated Git console.
+  target:
+    - target: AppImage
+      arch:
+        - x64
+        - arm64
+    - target: deb
+      arch:
+        - x64
+        - arm64
+    - target: rpm
+      arch:
+        - x64
+  desktop:
+    entry:
+      Name: GitDesk for Linux
+      Comment: Visual Git Client for Linux
+      Categories: Development;RevisionControl;
+      StartupWMClass: gitdesk-linux
+      Keywords: git;github;desktop;diff;version-control;

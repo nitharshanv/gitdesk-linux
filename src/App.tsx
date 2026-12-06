@@ -512,6 +512,98 @@ export default function App() {
     }
   };
 
+  const isElectron = Boolean(window.gitdeskElectron?.isElectron);
+
+  const handleAddLocalRepo = useCallback(async () => {
+    const bridge = window.gitdeskElectron;
+    if (!bridge) return;
+    try {
+      const selectedPath = await bridge.pickDirectory();
+      if (!selectedPath) return;
+      const { repo } = await gitApi.addLocalRepo(selectedPath);
+      setActiveRepoId(repo.id);
+      showToast('success', `Added local repository ${repo.name}`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not add local repository');
+    }
+  }, [showToast]);
+
+  const handleOpenInFileManager = useCallback(async () => {
+    const bridge = window.gitdeskElectron;
+    if (!bridge || !activeRepoId) return;
+    try {
+      await bridge.openRepoFolder(activeRepoId);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Could not open folder');
+    }
+  }, [activeRepoId, showToast]);
+
+  useEffect(() => {
+    const bridge = window.gitdeskElectron;
+    if (!bridge) return;
+    return bridge.onMenuAction((action) => {
+      switch (action) {
+        case 'create-repo':
+          setModal({ type: 'create-repo' });
+          break;
+        case 'add-local-repo':
+          handleAddLocalRepo();
+          break;
+        case 'clone-repo':
+          setModal({ type: 'clone-repo' });
+          break;
+        case 'open-file':
+          setModal({ type: 'open-file' });
+          break;
+        case 'create-branch':
+          setModal({ type: 'create-branch' });
+          break;
+        case 'merge-branch':
+          setModal({ type: 'merge-branch' });
+          break;
+        case 'rebase-branch':
+          setModal({ type: 'rebase-branch' });
+          break;
+        case 'settings':
+          setModal({ type: 'settings' });
+          break;
+        case 'shortcuts':
+          setModal({ type: 'shortcuts' });
+          break;
+        case 'toggle-console':
+          setConsoleOpen((v) => !v);
+          break;
+        case 'toggle-theme':
+          setDarkMode((d) => !d);
+          break;
+        case 'tab-changes':
+          setActiveTab('changes');
+          break;
+        case 'tab-history':
+          setActiveTab('history');
+          break;
+        case 'open-in-fm':
+          handleOpenInFileManager();
+          break;
+        case 'fetch':
+          if (activeRepoId) {
+            gitApi.fetchOrigin(activeRepoId).then(() => refreshRepo(activeRepoId)).catch((e) => showToast('error', e.message));
+          }
+          break;
+        case 'pull':
+          if (activeRepoId) {
+            gitApi.pullOrigin(activeRepoId).then(() => refreshRepo(activeRepoId)).catch((e) => showToast('error', e.message));
+          }
+          break;
+        case 'push':
+          if (activeRepoId) {
+            gitApi.pushOrigin(activeRepoId).then(() => refreshRepo(activeRepoId)).catch((e) => showToast('error', e.message));
+          }
+          break;
+      }
+    });
+  }, [activeRepoId, handleAddLocalRepo, handleOpenInFileManager, refreshRepo, showToast]);
+
   const handleRunConsole = async (command: string) => {
     if (!activeRepoId) return;
     setConsoleRunning(true);
@@ -549,6 +641,9 @@ export default function App() {
         onDeleteBranch={handleDeleteBranch}
         onOpenCreateRepo={() => setModal({ type: 'create-repo' })}
         onOpenCloneRepo={() => setModal({ type: 'clone-repo' })}
+        isElectron={isElectron}
+        onAddLocalRepo={handleAddLocalRepo}
+        onOpenInFileManager={handleOpenInFileManager}
         onOpenCreateBranch={() => setModal({ type: 'create-branch' })}
         onOpenMergeBranch={() => setModal({ type: 'merge-branch' })}
         onOpenRebaseBranch={() => setModal({ type: 'rebase-branch' })}

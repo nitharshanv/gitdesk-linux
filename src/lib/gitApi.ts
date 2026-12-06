@@ -44,6 +44,12 @@ export const gitApi = {
       body: JSON.stringify({ url, folderName }),
     }),
 
+  addLocalRepo: (localPath: string) =>
+    apiFetch<{ repo: RepoSummary }>('/api/repos/add-local', {
+      method: 'POST',
+      body: JSON.stringify({ localPath }),
+    }),
+
   getStatus: (repoId: string) =>
     apiFetch<RepoStatusPayload>(`/api/repos/${encodeURIComponent(repoId)}/status`),
 

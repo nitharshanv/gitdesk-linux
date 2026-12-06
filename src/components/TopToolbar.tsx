@@ -7,6 +7,7 @@ import {
   Download,
   FilePlus2,
   FolderGit2,
+  FolderOpen,
   GitBranch,
   GitMerge,
   Keyboard,
@@ -37,6 +38,9 @@ interface TopToolbarProps {
   onDeleteBranch: (branchName: string) => void;
   onOpenCreateRepo: () => void;
   onOpenCloneRepo: () => void;
+  isElectron?: boolean;
+  onAddLocalRepo?: () => void;
+  onOpenInFileManager?: () => void;
   onOpenCreateBranch: () => void;
   onOpenMergeBranch: () => void;
   onOpenRebaseBranch: () => void;
@@ -76,6 +80,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onDeleteBranch,
   onOpenCreateRepo,
   onOpenCloneRepo,
+  isElectron,
+  onAddLocalRepo,
+  onOpenInFileManager,
   onOpenCreateBranch,
   onOpenMergeBranch,
   onOpenRebaseBranch,
@@ -274,27 +281,42 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 )}
               </div>
 
-              <div className="p-2 bg-[#f6f8fa] dark:bg-[#0d1117] border-t border-[#d0d7de] dark:border-[#30363d] flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSetOpenMenu(null);
-                    onOpenCloneRepo();
-                  }}
-                  className="flex-1 px-3 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] rounded-md transition-colors whitespace-nowrap"
-                >
-                  Clone repository...
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSetOpenMenu(null);
-                    onOpenCreateRepo();
-                  }}
-                  className="flex-1 px-3 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] rounded-md transition-colors whitespace-nowrap"
-                >
-                  Create new...
-                </button>
+              <div className="p-2 bg-[#f6f8fa] dark:bg-[#0d1117] border-t border-[#d0d7de] dark:border-[#30363d] space-y-1.5">
+                {isElectron && onAddLocalRepo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetOpenMenu(null);
+                      onAddLocalRepo();
+                    }}
+                    className="w-full px-3 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] rounded-md transition-colors whitespace-nowrap flex items-center justify-center gap-1.5"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-[#2f81f7]" />
+                    Add local repository folder...
+                  </button>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetOpenMenu(null);
+                      onOpenCloneRepo();
+                    }}
+                    className="flex-1 px-3 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Clone repository...
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetOpenMenu(null);
+                      onOpenCreateRepo();
+                    }}
+                    className="flex-1 px-3 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Create new...
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -583,6 +605,19 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
       {/* Right Utility Actions */}
       <div className="flex items-center gap-1.5 px-3 shrink-0">
+        {isElectron && onOpenInFileManager && (
+          <button
+            type="button"
+            onClick={onOpenInFileManager}
+            disabled={!activeRepo}
+            aria-label="Open repository in Linux file manager"
+            title="Show in Linux file manager"
+            className="w-8 h-8 rounded-md flex items-center justify-center text-[#656d76] dark:text-[#8b949e] hover:text-[#1f2328] dark:hover:text-[#e6edf3] hover:bg-[#eaeef2] dark:hover:bg-[#21262d] transition-colors"
+          >
+            <FolderOpen className="w-4 h-4" />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenFileModal}

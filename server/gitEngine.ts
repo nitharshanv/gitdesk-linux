@@ -17,12 +17,32 @@ import type {
   StashEntry,
 } from '../src/types/git.ts';
 
+import os from 'node:os';
 const execFileAsync = promisify(execFile);
 
-export const WORKSPACE_ROOT = path.resolve(process.cwd(), '.gitdesk-repos');
-export const REPOS_DIR = path.join(WORKSPACE_ROOT, 'projects');
-export const REMOTES_DIR = path.join(WORKSPACE_ROOT, '.remotes');
-const METADATA_FILE = path.join(WORKSPACE_ROOT, 'metadata.json');
+export function getWorkspaceRoot(): string {
+  return process.env.GITDESK_WORKSPACE_DIR
+    ? path.resolve(process.env.GITDESK_WORKSPACE_DIR)
+    : path.resolve(process.cwd(), '.gitdesk-repos');
+}
+
+export function getReposDir(): string {
+  return path.join(getWorkspaceRoot(), 'projects');
+}
+
+export function getRemotesDir(): string {
+  return path.join(getWorkspaceRoot(), '.remotes');
+}
+
+function getMetadataFile(): string {
+  return path.join(getWorkspaceRoot(), 'metadata.json');
+}
+
+export function isElectronMode(): boolean {
+  return process.env.GITDESK_ELECTRON === '1';
+}
+
+const externalRepoPaths = new Map<string, string>();
 
 const ALLOWED_CLONE_HOSTS = new Set([
   'github.com',
@@ -86,6 +106,7 @@ const BLOCKED_GIT_FLAGS = [
 interface RepoMetaStore {
   descriptions: Record<string, string>;
   lastFetched: Record<string, string>;
+  externalRepos: Record<string, string>;
 }
 
 const commandLogs: GitCommandLogEntry[] = [];
@@ -121,20 +142,42 @@ export function getCommandLogs(repoId?: string): GitCommandLogEntry[] {
 
 async function readMeta(): Promise<RepoMetaStore> {
   try {
-    const raw = await fs.readFile(METADATA_FILE, 'utf8');
+    const raw = await fs.readFile(getMetadataFile(), 'utf8');
     const parsed = JSON.parse(raw);
+    const externalRepos: Record<string, string> = parsed.externalRepos || {};
+    externalRepoPaths.clear();
+    if (isElectronMode()) {
+      for (const [id, dir] of Object.entries(externalRepos)) {
+        if (typeof dir === 'string' && path.isAbsolute(dir)) {
+          externalRepoPaths.set(id, path.resolve(dir));
+        }
+      }
+    }
     return {
       descriptions: parsed.descriptions || {},
       lastFetched: parsed.lastFetched || {},
+      externalRepos,
     };
   } catch {
-    return { descriptions: {}, lastFetched: {} };
+    return { descriptions: {}, lastFetched: {}, externalRepos: {} };
   }
 }
 
 async function writeMeta(meta: RepoMetaStore): Promise<void> {
-  await fs.mkdir(WORKSPACE_ROOT, { recursive: true });
-  await fs.writeFile(METADATA_FILE, JSON.stringify(meta, null, 2), 'utf8');
+  await fs.mkdir(getWorkspaceRoot(), { recursive: true });
+  await fs.writeFile(getMetadataFile(), JSON.stringify(meta, null, 2), 'utf8');
+}
+
+function formatLinuxDisplayPath(absPath: string, fallbackId: string): string {
+  const reposDir = getReposDir();
+  if (absPath.startsWith(reposDir + path.sep)) {
+    return `~/projects/${fallbackId}`;
+  }
+  const home = os.homedir();
+  if (home && (absPath === home || absPath.startsWith(home + path.sep))) {
+    return `~${absPath.slice(home.length)}`;
+  }
+  return absPath;
 }
 
 export function validateRepoId(repoId: string): string {
@@ -149,11 +192,69 @@ export function validateRepoId(repoId: string): string {
 
 export function resolveRepoDir(repoId: string): string {
   const cleanId = validateRepoId(repoId);
-  const resolved = path.resolve(REPOS_DIR, cleanId);
-  if (!resolved.startsWith(REPOS_DIR + path.sep)) {
+  if (isElectronMode()) {
+    const external = externalRepoPaths.get(cleanId);
+    if (external) {
+      return external;
+    }
+  }
+  const reposDir = getReposDir();
+  const resolved = path.resolve(reposDir, cleanId);
+  if (!resolved.startsWith(reposDir + path.sep)) {
     throw new Error('Repository path escapes workspace boundary.');
   }
   return resolved;
+}
+
+export async function registerLocalRepository(absDir: string): Promise<RepoSummary> {
+  if (!isElectronMode()) {
+    throw new Error('Adding arbitrary local directories is only available in the standalone Electron app.');
+  }
+  if (typeof absDir !== 'string' || !absDir.trim()) {
+    throw new Error('Please choose a valid folder path.');
+  }
+  const resolved = path.resolve(absDir.trim());
+  const gitMarker = path.join(resolved, '.git');
+  try {
+    await fs.access(gitMarker);
+  } catch {
+    throw new Error('The selected folder does not appear to be a Git repository (.git not found).');
+  }
+
+  const meta = await readMeta();
+  // Return existing registration if already added
+  for (const [existingId, existingPath] of Object.entries(meta.externalRepos)) {
+    if (path.resolve(existingPath) === resolved) {
+      const list = await listRepositories();
+      const found = list.find((r) => r.id === existingId);
+      if (found) return found;
+    }
+  }
+
+  const baseName = path.basename(resolved).replace(/[^a-zA-Z0-9._-]/g, '-') || 'local-repo';
+  let id = baseName.replace(/^\.+/, '') || 'local-repo';
+  let suffix = 2;
+  const existingWorkspaceEntries = new Set(await fs.readdir(getReposDir()).catch(() => []));
+  while (meta.externalRepos[id] || existingWorkspaceEntries.has(id)) {
+    id = `${baseName}-${suffix++}`;
+  }
+
+  meta.externalRepos[id] = resolved;
+  meta.descriptions[id] = meta.descriptions[id] || 'Local Linux Git repository';
+  externalRepoPaths.set(id, resolved);
+  await writeMeta(meta);
+
+  const list = await listRepositories();
+  const added = list.find((r) => r.id === id);
+  if (!added) throw new Error('Failed to load registered local repository.');
+  return added;
+}
+
+export async function getVerifiedRepoFolderPath(repoId: string): Promise<string> {
+  await readMeta();
+  const dir = resolveRepoDir(repoId);
+  await fs.access(path.join(dir, '.git'));
+  return dir;
 }
 
 export function resolveRepoFile(repoDir: string, relPath: string): { absPath: string; normRel: string } {
@@ -463,13 +564,15 @@ export function parseUnifiedDiff(
 }
 
 async function seedDemoRepositories(): Promise<void> {
-  await fs.mkdir(REPOS_DIR, { recursive: true });
-  await fs.mkdir(REMOTES_DIR, { recursive: true });
+  const reposDir = getReposDir();
+  const remotesDir = getRemotesDir();
+  await fs.mkdir(reposDir, { recursive: true });
+  await fs.mkdir(remotesDir, { recursive: true });
 
-  const existing = await fs.readdir(REPOS_DIR).catch(() => []);
+  const existing = await fs.readdir(reposDir).catch(() => []);
   if (existing.length > 0) return;
 
-  const meta: RepoMetaStore = { descriptions: {}, lastFetched: {} };
+  const meta: RepoMetaStore = { descriptions: {}, lastFetched: {}, externalRepos: {} };
   const authorEnv = (dateIso: string, name = 'Elena Vance', email = 'elena@linuxcraft.dev') => ({
     GIT_AUTHOR_NAME: name,
     GIT_AUTHOR_EMAIL: email,
@@ -484,8 +587,8 @@ async function seedDemoRepositories(): Promise<void> {
 
   // Helper to create a repo + bare origin remote
   const initWithOrigin = async (id: string, description: string) => {
-    const repoDir = path.join(REPOS_DIR, id);
-    const bareDir = path.join(REMOTES_DIR, `${id}.git`);
+    const repoDir = path.join(reposDir, id);
+    const bareDir = path.join(remotesDir, `${id}.git`);
     await fs.mkdir(repoDir, { recursive: true });
     await fs.mkdir(bareDir, { recursive: true });
 
@@ -700,8 +803,9 @@ async function seedDemoRepositories(): Promise<void> {
     await runGit(repoDir, ['push', '-u', 'origin', 'main']);
 
     // Create a temporary secondary clone to push 1 upstream commit to origin/main
-    const tmpClone = path.join(WORKSPACE_ROOT, '.tmp-upstream-seed');
-    await runGit(WORKSPACE_ROOT, ['clone', bareDir, tmpClone]);
+    const workspaceRoot = getWorkspaceRoot();
+    const tmpClone = path.join(workspaceRoot, '.tmp-upstream-seed');
+    await runGit(workspaceRoot, ['clone', bareDir, tmpClone]);
     await runGit(tmpClone, ['config', 'user.name', 'Kenji Takahashi']);
     await runGit(tmpClone, ['config', 'user.email', 'kenji@linuxcraft.dev']);
     await fs.writeFile(
@@ -744,13 +848,27 @@ async function getAheadBehind(repoDir: string, branch: string): Promise<{ ahead:
 
 export async function listRepositories(): Promise<RepoSummary[]> {
   await ensureWorkspaceReady();
-  const entries = await fs.readdir(REPOS_DIR, { withFileTypes: true });
+  const reposDir = getReposDir();
+  const remotesDir = getRemotesDir();
+  const entries = await fs.readdir(reposDir, { withFileTypes: true });
   const meta = await readMeta();
   const summaries: RepoSummary[] = [];
 
+  const candidates: Array<{ id: string; repoDir: string }> = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    const repoDir = path.join(REPOS_DIR, entry.name);
+    candidates.push({ id: entry.name, repoDir: path.join(reposDir, entry.name) });
+  }
+  if (isElectronMode()) {
+    for (const [id, dir] of Object.entries(meta.externalRepos)) {
+      if (typeof dir === 'string' && path.isAbsolute(dir)) {
+        candidates.push({ id, repoDir: path.resolve(dir) });
+      }
+    }
+  }
+
+  for (const candidate of candidates) {
+    const { id, repoDir } = candidate;
     const gitDir = path.join(repoDir, '.git');
     try {
       await fs.access(gitDir);
@@ -775,8 +893,8 @@ export async function listRepositories(): Promise<RepoSummary[]> {
       allowNonZero: true,
     });
     const rawRemote = remoteRes.exitCode === 0 ? remoteRes.stdout.trim() : '';
-    const displayRemote = rawRemote.startsWith(REMOTES_DIR)
-      ? `https://github.com/linuxcraft/${entry.name}.git`
+    const displayRemote = rawRemote.startsWith(remotesDir)
+      ? `https://github.com/linuxcraft/${id}.git`
       : rawRemote;
 
     const logRes = await runGit(repoDir, ['log', '-1', '--format=%s%x1f%cr'], {
@@ -786,9 +904,9 @@ export async function listRepositories(): Promise<RepoSummary[]> {
       logRes.exitCode === 0 ? logRes.stdout.trim().split('\x1f') : [];
 
     summaries.push({
-      id: entry.name,
-      name: entry.name,
-      displayPath: `~/projects/${entry.name}`,
+      id,
+      name: id,
+      displayPath: formatLinuxDisplayPath(repoDir, id),
       branch,
       ahead,
       behind,
@@ -797,7 +915,7 @@ export async function listRepositories(): Promise<RepoSummary[]> {
       remoteUrl: displayRemote,
       lastCommitMessage,
       lastCommitTime,
-      description: meta.descriptions[entry.name] || 'Local Linux Git repository',
+      description: meta.descriptions[id] || 'Local Linux Git repository',
     });
   }
 
@@ -807,8 +925,8 @@ export async function listRepositories(): Promise<RepoSummary[]> {
 
 export async function getRepoStatus(repoId: string): Promise<RepoStatusPayload> {
   await ensureWorkspaceReady();
-  const repoDir = resolveRepoDir(repoId);
   const meta = await readMeta();
+  const repoDir = resolveRepoDir(repoId);
 
   // Current branch
   const branchRes = await runGit(repoDir, ['rev-parse', '--abbrev-ref', 'HEAD'], {
@@ -969,7 +1087,7 @@ export async function getRepoStatus(repoId: string): Promise<RepoStatusPayload> 
   ]);
 
   const rawRemote = remoteRes.exitCode === 0 ? remoteRes.stdout.trim() : '';
-  const displayRemote = rawRemote.startsWith(REMOTES_DIR)
+  const displayRemote = rawRemote.startsWith(getRemotesDir())
     ? `https://github.com/linuxcraft/${repoId}.git`
     : rawRemote;
 
@@ -986,7 +1104,7 @@ export async function getRepoStatus(repoId: string): Promise<RepoStatusPayload> 
     repo: {
       id: repoId,
       name: repoId,
-      displayPath: `~/projects/${repoId}`,
+      displayPath: formatLinuxDisplayPath(repoDir, repoId),
       branch: currentBranch,
       ahead,
       behind,
@@ -1538,7 +1656,7 @@ export async function createNewRepository(payload: {
   await ensureWorkspaceReady();
   const id = validateRepoId(payload.name.trim());
   const repoDir = resolveRepoDir(id);
-  const bareDir = path.join(REMOTES_DIR, `${id}.git`);
+  const bareDir = path.join(getRemotesDir(), `${id}.git`);
 
   try {
     await fs.access(repoDir);
@@ -1619,7 +1737,7 @@ export async function cloneRepository(url: string, folderName?: string): Promise
   }
 
   await runGit(
-    REPOS_DIR,
+    getReposDir(),
     ['clone', '--depth', '40', '-c', 'core.hooksPath=/dev/null', '--', safeUrl, targetDir],
     { logRepoId: id }
   );
@@ -1641,15 +1759,16 @@ export async function simulateUpstreamCommit(repoId: string): Promise<void> {
   const repoDir = resolveRepoDir(repoId);
   const remoteRes = await runGit(repoDir, ['remote', 'get-url', 'origin'], { allowNonZero: true });
   const rawRemote = remoteRes.stdout.trim();
-  if (!rawRemote.startsWith(REMOTES_DIR)) {
+  if (!rawRemote.startsWith(getRemotesDir())) {
     throw new Error('Upstream simulation is only available on local workspace repositories.');
   }
   const branchRes = await runGit(repoDir, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const branch = validateRefName(branchRes.stdout.trim(), 'branch');
 
-  const tmpDir = path.join(WORKSPACE_ROOT, `.tmp-sim-${Date.now()}`);
+  const workspaceRoot = getWorkspaceRoot();
+  const tmpDir = path.join(workspaceRoot, `.tmp-sim-${Date.now()}`);
   try {
-    await runGit(WORKSPACE_ROOT, ['clone', '-b', branch, rawRemote, tmpDir]);
+    await runGit(workspaceRoot, ['clone', '-b', branch, rawRemote, tmpDir]);
     await runGit(tmpDir, ['config', 'user.name', 'Linus Maintainer']);
     await runGit(tmpDir, ['config', 'user.email', 'maintainer@linuxcraft.dev']);
     const stamp = new Date().toISOString().slice(11, 19);
