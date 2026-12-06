@@ -1,0 +1,6 @@
+{
+  "name": "GitDesk for Linux",
+  "description": "A native-style GitHub Desktop client for Linux with live Git diffing, hunk staging, branch management, stashing, commit history, and an integrated Git console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
