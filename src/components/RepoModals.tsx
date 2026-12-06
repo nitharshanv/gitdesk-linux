@@ -63,6 +63,7 @@ interface RepoModalsProps {
     userName: string;
     userEmail: string;
     description: string;
+    remoteUrl?: string;
   }) => Promise<void>;
   onOpenExistingFile: (filePath: string) => Promise<void>;
   onCreateNewFile: (filePath: string) => Promise<void>;
@@ -145,6 +146,7 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
   const [userName, setUserName] = useState(repoConfig.userName);
   const [userEmail, setUserEmail] = useState(repoConfig.userEmail);
   const [editDesc, setEditDesc] = useState(repoDescription);
+  const [editRemoteUrl, setEditRemoteUrl] = useState(repoConfig.remoteUrl);
 
   // File opener state
   const [fileQuery, setFileQuery] = useState('');
@@ -172,6 +174,7 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
       setUserName(repoConfig.userName);
       setUserEmail(repoConfig.userEmail);
       setEditDesc(repoDescription);
+      setEditRemoteUrl(repoConfig.remoteUrl);
     }
     if (modal?.type === 'merge-branch' || modal?.type === 'rebase-branch') {
       setSelectedSourceBranch(otherLocalBranches[0]?.name || '');
@@ -195,7 +198,7 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
       setCloneUrl('');
       setCloneFolder('');
     }
-  }, [modal, repoConfig.userName, repoConfig.userEmail, repoDescription, otherLocalBranches]);
+  }, [modal, repoConfig.userName, repoConfig.userEmail, repoConfig.remoteUrl, repoDescription, otherLocalBranches]);
 
   if (!modal) return null;
 
@@ -361,19 +364,19 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
         >
           <div>
             <label className="block text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] mb-1">
-              HTTPS Repository URL
+              HTTPS or SSH Repository URL
             </label>
             <input
-              type="url"
+              type="text"
               required
               autoFocus
               value={cloneUrl}
               onChange={(e) => setCloneUrl(e.target.value)}
-              placeholder="https://github.com/owner/repository.git"
+              placeholder="https://github.com/owner/repo.git or git@github.com:owner/repo.git"
               className="w-full px-3 py-1.5 text-[13px] font-mono bg-[#f6f8fa] dark:bg-[#0d1117] border border-[#d0d7de] dark:border-[#30363d] rounded-md text-[#1f2328] dark:text-[#e6edf3] focus:outline-none focus:border-[#2f81f7]"
             />
             <div className="mt-1 text-[11px] text-[#656d76] dark:text-[#8b949e]">
-              Supports public GitHub, GitLab, Codeberg, Bitbucket, and SourceHut HTTPS URLs.
+              Supports HTTPS and SSH URLs for GitHub, GitLab, Codeberg, Bitbucket, and SourceHut.
             </div>
           </div>
 
@@ -554,8 +557,14 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
+            const remoteChanged = editRemoteUrl.trim() !== repoConfig.remoteUrl.trim();
             runAction(() =>
-              onSaveSettings({ userName, userEmail, description: editDesc })
+              onSaveSettings({
+                userName,
+                userEmail,
+                description: editDesc,
+                remoteUrl: remoteChanged ? editRemoteUrl.trim() : undefined,
+              })
             );
           }}
         >
@@ -598,11 +607,32 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
           </div>
 
           <div>
-            <label className="block text-[12px] font-medium text-[#656d76] dark:text-[#8b949e] mb-1">
-              Primary Remote (origin)
-            </label>
-            <div className="px-3 py-1.5 text-[12px] font-mono bg-[#f6f8fa] dark:bg-[#0d1117] border border-[#d0d7de] dark:border-[#30363d] rounded-md text-[#656d76] dark:text-[#8b949e] truncate">
-              {repoConfig.remoteUrl || 'No remote configured'}
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3]">
+                Primary Remote (origin)
+              </label>
+              {editRemoteUrl.startsWith('https://github.com/') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pathPart = editRemoteUrl.replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '');
+                    setEditRemoteUrl(`git@github.com:${pathPart.endsWith('.git') ? pathPart : `${pathPart}.git`}`);
+                  }}
+                  className="text-[11px] font-medium text-[#2f81f7] hover:underline"
+                >
+                  Convert to SSH
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              value={editRemoteUrl}
+              onChange={(e) => setEditRemoteUrl(e.target.value)}
+              placeholder="git@github.com:owner/repo.git"
+              className="w-full px-3 py-1.5 text-[12px] font-mono bg-[#f6f8fa] dark:bg-[#0d1117] border border-[#d0d7de] dark:border-[#30363d] rounded-md text-[#1f2328] dark:text-[#e6edf3]"
+            />
+            <div className="mt-1 text-[11px] text-[#656d76] dark:text-[#8b949e]">
+              For HTTPS push on Linux, run <span className="font-mono">gh auth login &amp;&amp; gh auth setup-git</span> or switch origin to SSH.
             </div>
           </div>
 

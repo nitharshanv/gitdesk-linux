@@ -304,14 +304,34 @@ export function validateSha(sha: string): string {
 }
 
 export function validateCloneUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('-') || /\s/.test(trimmed) || trimmed.includes('..')) {
+    throw new Error('Please enter a valid HTTPS or SSH repository URL.');
+  }
+
+  // Support SCP-style SSH URLs (e.g. git@github.com:owner/repo.git)
+  const scpMatch = /^git@([a-zA-Z0-9.-]+):([a-zA-Z0-9._/-]+?)(?:\.git)?$/.exec(trimmed);
+  if (scpMatch) {
+    const host = scpMatch[1].toLowerCase();
+    if (!ALLOWED_CLONE_HOSTS.has(host)) {
+      throw new Error(
+        `Unsupported Git host "${host}". Supported hosts: GitHub, GitLab, Codeberg, Bitbucket, and SourceHut.`
+      );
+    }
+    if (!scpMatch[2].includes('/')) {
+      throw new Error('Repository SSH URL must include an owner and repository path.');
+    }
+    return trimmed;
+  }
+
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(trimmed);
   } catch {
-    throw new Error('Please enter a valid HTTPS repository URL.');
+    throw new Error('Please enter a valid HTTPS or SSH repository URL.');
   }
-  if (parsed.protocol !== 'https:') {
-    throw new Error('Only HTTPS repository URLs are supported for cloning.');
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'ssh:') {
+    throw new Error('Only HTTPS and SSH repository URLs are supported.');
   }
   const host = parsed.hostname.toLowerCase();
   if (!ALLOWED_CLONE_HOSTS.has(host)) {
@@ -362,7 +382,16 @@ export async function runGit(
     if (options?.allowNonZero) {
       return { stdout, stderr, exitCode };
     }
-    throw new Error(stderr.trim() || `git ${args[0]} failed`);
+    const cleanErr = stderr.trim();
+    if (
+      cleanErr.includes('could not read Username') ||
+      cleanErr.includes('terminal prompts disabled')
+    ) {
+      throw new Error(
+        'Git HTTPS credentials are not configured. Run "gh auth login && gh auth setup-git" in your Linux terminal, or switch this repository\'s origin URL to SSH (git@github.com:...) in Repository Settings.'
+      );
+    }
+    throw new Error(cleanErr || `git ${args[0]} failed`);
   }
 }
 
@@ -1609,7 +1638,7 @@ export async function writeRepoFile(repoId: string, relPath: string, content: st
 
 export async function updateRepoConfig(
   repoId: string,
-  payload: { userName?: string; userEmail?: string; description?: string }
+  payload: { userName?: string; userEmail?: string; description?: string; remoteUrl?: string }
 ): Promise<void> {
   const repoDir = resolveRepoDir(repoId);
   if (payload.userName && payload.userName.trim()) {
@@ -1621,6 +1650,16 @@ export async function updateRepoConfig(
     await runGit(repoDir, ['config', 'user.email', payload.userEmail.trim().slice(0, 120)], {
       logRepoId: repoId,
     });
+  }
+  if (typeof payload.remoteUrl === 'string' && payload.remoteUrl.trim()) {
+    const safeRemote = validateCloneUrl(payload.remoteUrl);
+    const hasOrigin =
+      (await runGit(repoDir, ['remote', 'get-url', 'origin'], { allowNonZero: true })).exitCode === 0;
+    if (hasOrigin) {
+      await runGit(repoDir, ['remote', 'set-url', 'origin', safeRemote], { logRepoId: repoId });
+    } else {
+      await runGit(repoDir, ['remote', 'add', 'origin', safeRemote], { logRepoId: repoId });
+    }
   }
   if (typeof payload.description === 'string') {
     const meta = await readMeta();
@@ -1717,10 +1756,12 @@ export async function createNewRepository(payload: {
 export async function cloneRepository(url: string, folderName?: string): Promise<RepoSummary> {
   await ensureWorkspaceReady();
   const safeUrl = validateCloneUrl(url);
-  const parsed = new URL(safeUrl);
+  const pathPart = safeUrl.includes('://')
+    ? new URL(safeUrl).pathname
+    : safeUrl.slice(safeUrl.indexOf(':') + 1);
   const inferredName =
     folderName?.trim() ||
-    parsed.pathname
+    pathPart
       .split('/')
       .filter(Boolean)
       .pop()
@@ -1745,7 +1786,7 @@ export async function cloneRepository(url: string, folderName?: string): Promise
   await runGit(targetDir, ['config', 'user.email', 'elena@linuxcraft.dev']);
 
   const meta = await readMeta();
-  meta.descriptions[id] = `Cloned from ${parsed.hostname}${parsed.pathname}`;
+  meta.descriptions[id] = `Cloned from ${safeUrl}`;
   meta.lastFetched[id] = new Date().toISOString();
   await writeMeta(meta);
 

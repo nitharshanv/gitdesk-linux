@@ -70,7 +70,7 @@ export default function App() {
     setToast({ id, kind, message });
     setTimeout(() => {
       setToast((curr) => (curr?.id === id ? null : curr));
-    }, 3600);
+    }, kind === 'error' ? 8500 : 3600);
   }, []);
 
   // Sync Tailwind v4 .dark class

@@ -220,7 +220,7 @@ export const gitApi = {
 
   updateConfig: (
     repoId: string,
-    payload: { userName?: string; userEmail?: string; description?: string }
+    payload: { userName?: string; userEmail?: string; description?: string; remoteUrl?: string }
   ) =>
     apiFetch<{ ok: boolean }>(`/api/repos/${encodeURIComponent(repoId)}/config`, {
       method: 'PUT',
