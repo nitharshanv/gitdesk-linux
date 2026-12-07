@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   FileCode2,
   FolderGit2,
   GitBranch,
@@ -7,12 +8,14 @@ import {
   Globe,
   Keyboard,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react';
-import type { BranchInfo } from '../types/git';
+import type { BranchInfo, RepoSummary } from '../types/git';
 
 export type ActiveModal =
   | null
@@ -25,6 +28,8 @@ export type ActiveModal =
   | { type: 'open-file' }
   | { type: 'create-tag'; targetSha?: string }
   | { type: 'shortcuts' }
+  | { type: 'remove-repo'; repo: RepoSummary }
+  | { type: 'safe-reset'; sha: string; subject: string }
   | {
       type: 'confirm';
       title: string;
@@ -68,6 +73,10 @@ interface RepoModalsProps {
   onOpenExistingFile: (filePath: string) => Promise<void>;
   onCreateNewFile: (filePath: string) => Promise<void>;
   onCreateTag: (name: string, targetSha?: string, message?: string) => Promise<void>;
+  activeRepo?: RepoSummary | null;
+  onRemoveRepo: (repoId: string, deleteFiles: boolean) => Promise<void>;
+  onRequestRemoveActiveRepo?: () => void;
+  onResetToCommit: (sha: string, mode: 'soft' | 'mixed' | 'hard') => Promise<void>;
 }
 
 const ModalFrame: React.FC<{
@@ -122,9 +131,15 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
   onOpenExistingFile,
   onCreateNewFile,
   onCreateTag,
+  activeRepo,
+  onRemoveRepo,
+  onRequestRemoveActiveRepo,
+  onResetToCommit,
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteFilesOnRemove, setDeleteFilesOnRemove] = useState(false);
+  const [resetMode, setResetMode] = useState<'soft' | 'mixed' | 'hard'>('soft');
 
   // Create Repo form state
   const [repoName, setRepoName] = useState('');
@@ -197,6 +212,12 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
     if (modal?.type === 'clone-repo') {
       setCloneUrl('');
       setCloneFolder('');
+    }
+    if (modal?.type === 'remove-repo') {
+      setDeleteFilesOnRemove(false);
+    }
+    if (modal?.type === 'safe-reset') {
+      setResetMode('soft');
     }
   }, [modal, repoConfig.userName, repoConfig.userEmail, repoConfig.remoteUrl, repoDescription, otherLocalBranches]);
 
@@ -638,21 +659,35 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
 
           {error && <div className="text-[12px] text-[#cf222e] dark:text-[#f85149]">{error}</div>}
 
-          <div className="pt-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] border border-[#d0d7de] dark:border-[#30363d] rounded-md"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="px-4 py-1.5 text-[12px] font-semibold bg-[#2f81f7] hover:bg-[#1f6feb] disabled:opacity-50 text-white rounded-md"
-            >
-              {busy ? 'Saving...' : 'Save settings'}
-            </button>
+          <div className="pt-2 flex items-center justify-between gap-2">
+            {activeRepo && onRequestRemoveActiveRepo ? (
+              <button
+                type="button"
+                onClick={onRequestRemoveActiveRepo}
+                className="px-3 py-1.5 text-[12px] font-medium text-[#cf222e] dark:text-[#f85149] hover:bg-[#ffebe9] dark:hover:bg-[#f85149]/15 border border-[#d0d7de] dark:border-[#30363d] rounded-md flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Remove repository...
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3.5 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] border border-[#d0d7de] dark:border-[#30363d] rounded-md"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-1.5 text-[12px] font-semibold bg-[#2f81f7] hover:bg-[#1f6feb] disabled:opacity-50 text-white rounded-md"
+              >
+                {busy ? 'Saving...' : 'Save settings'}
+              </button>
+            </div>
           </div>
         </form>
       </ModalFrame>
@@ -830,15 +865,175 @@ export const RepoModals: React.FC<RepoModalsProps> = ({
     );
   }
 
+  if (modal.type === 'remove-repo') {
+    const { repo } = modal;
+    const isExternal = Boolean(repo.isExternal);
+    return (
+      <ModalFrame
+        title={`Remove "${repo.name}"`}
+        icon={<Trash2 className="w-4 h-4 text-[#cf222e] dark:text-[#f85149]" />}
+        onClose={onClose}
+      >
+        <div className="space-y-3">
+          <p className="text-[13px] text-[#57606a] dark:text-[#8b949e] leading-relaxed">
+            Remove <span className="font-mono font-semibold text-[#1f2328] dark:text-[#e6edf3]">{repo.name}</span>{' '}
+            (<span className="font-mono text-[12px]">{repo.displayPath}</span>) from GitDesk?
+          </p>
+
+          {isExternal ? (
+            <div className="p-3 rounded-md bg-[#f6f8fa] dark:bg-[#0d1117] border border-[#d0d7de] dark:border-[#30363d] text-[12px] text-[#57606a] dark:text-[#8b949e]">
+              Your files on disk will <strong className="text-[#1f2328] dark:text-[#e6edf3]">not</strong> be deleted. You can re-add this local folder anytime.
+            </div>
+          ) : (
+            <label className="flex items-start gap-2.5 p-3 rounded-md bg-[#f6f8fa] dark:bg-[#0d1117] border border-[#d0d7de] dark:border-[#30363d] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteFilesOnRemove}
+                onChange={(e) => setDeleteFilesOnRemove(e.target.checked)}
+                className="mt-0.5 w-3.5 h-3.5 rounded accent-[#cf222e]"
+              />
+              <span className="text-[12px] text-[#1f2328] dark:text-[#e6edf3] leading-snug">
+                Also permanently delete repository files from{' '}
+                <span className="font-mono">{repo.displayPath}</span>
+                <span className="block text-[11px] text-[#656d76] dark:text-[#8b949e] mt-0.5">
+                  Leave unchecked to only remove it from the GitDesk list without deleting files.
+                </span>
+              </span>
+            </label>
+          )}
+
+          {error && <div className="text-[12px] text-[#cf222e] dark:text-[#f85149]">{error}</div>}
+
+          <div className="pt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] border border-[#d0d7de] dark:border-[#30363d] rounded-md"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runAction(() => onRemoveRepo(repo.id, !isExternal && deleteFilesOnRemove))}
+              className="px-4 py-1.5 text-[12px] font-semibold bg-[#cf222e] hover:bg-[#a40e26] disabled:opacity-50 text-white rounded-md"
+            >
+              {busy ? 'Removing...' : deleteFilesOnRemove && !isExternal ? 'Remove & Delete Files' : 'Remove Repository'}
+            </button>
+          </div>
+        </div>
+      </ModalFrame>
+    );
+  }
+
+  if (modal.type === 'safe-reset') {
+    const modeOptions: Array<{
+      mode: 'soft' | 'mixed' | 'hard';
+      title: string;
+      desc: string;
+    }> = [
+      {
+        mode: 'soft',
+        title: 'Soft reset (--soft) · Safest',
+        desc: 'Moves HEAD only. Keeps all your changes staged in the index.',
+      },
+      {
+        mode: 'mixed',
+        title: 'Mixed reset (--mixed) · Default',
+        desc: 'Moves HEAD and unstages files, but preserves all working tree edits on disk.',
+      },
+      {
+        mode: 'hard',
+        title: 'Hard reset (--hard) · Destructive',
+        desc: 'Discards all staged and unstaged changes after this commit permanently.',
+      },
+    ];
+
+    return (
+      <ModalFrame
+        title={`Safe Reset to ${modal.sha.slice(0, 7)}`}
+        icon={<RotateCcw className="w-4 h-4 text-[#d29922]" />}
+        onClose={onClose}
+      >
+        <div className="space-y-3">
+          <div className="p-2.5 rounded-md bg-[#f6f8fa] dark:bg-[#0d1117] border border-[#d0d7de] dark:border-[#30363d] text-[12px]">
+            <div className="font-mono text-[#0969da] dark:text-[#58a6ff]">{modal.sha.slice(0, 7)}</div>
+            <div className="text-[#1f2328] dark:text-[#e6edf3] font-medium truncate mt-0.5">
+              {modal.subject}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {modeOptions.map((opt) => (
+              <label
+                key={opt.mode}
+                className={`flex items-start gap-2.5 p-2.5 rounded-md border cursor-pointer transition-colors ${
+                  resetMode === opt.mode
+                    ? 'border-[#2f81f7] bg-[#ddf4ff]/40 dark:bg-[#1f6feb]/15'
+                    : 'border-[#d0d7de] dark:border-[#30363d] bg-white dark:bg-[#0d1117]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="resetMode"
+                  checked={resetMode === opt.mode}
+                  onChange={() => setResetMode(opt.mode)}
+                  className="mt-0.5 accent-[#2f81f7]"
+                />
+                <div className="text-[12px]">
+                  <div className="font-semibold text-[#1f2328] dark:text-[#e6edf3]">{opt.title}</div>
+                  <div className="text-[11px] text-[#656d76] dark:text-[#8b949e] mt-0.5">{opt.desc}</div>
+                </div>
+              </label>
+            ))}
+          </div>
+
+          {resetMode === 'hard' && (
+            <div className="p-2.5 rounded-md bg-[#ffebe9] dark:bg-[#f85149]/15 border border-[#cf222e]/30 text-[12px] text-[#cf222e] dark:text-[#f85149] flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>Uncommitted edits will be lost. Committed snapshots remain recoverable via Reflog.</span>
+            </div>
+          )}
+
+          {error && <div className="text-[12px] text-[#cf222e] dark:text-[#f85149]">{error}</div>}
+
+          <div className="pt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] border border-[#d0d7de] dark:border-[#30363d] rounded-md"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runAction(() => onResetToCommit(modal.sha, resetMode))}
+              className={`px-4 py-1.5 text-[12px] font-semibold text-white rounded-md disabled:opacity-50 ${
+                resetMode === 'hard'
+                  ? 'bg-[#cf222e] hover:bg-[#a40e26]'
+                  : 'bg-[#2f81f7] hover:bg-[#1f6feb]'
+              }`}
+            >
+              {busy ? 'Resetting...' : `Reset (${resetMode})`}
+            </button>
+          </div>
+        </div>
+      </ModalFrame>
+    );
+  }
+
   if (modal.type === 'shortcuts') {
     const shortcuts = [
+      ['Ctrl + K', 'Open Command Palette'],
       ['Ctrl + T', 'Switch repository'],
       ['Ctrl + B', 'Switch or create branch'],
+      ['Ctrl + Shift + A', 'Open active repository in VS Code'],
       ['Ctrl + Enter', 'Commit staged changes'],
       ['Ctrl + Shift + P', 'Sync with origin (Fetch / Pull / Push)'],
       ['Ctrl + `', 'Toggle Git Console drawer'],
       ['Ctrl + S', 'Save file in inline editor'],
-      ['1 / 2', 'Switch between Changes and History'],
+      ['1 – 5', 'Switch workspace (Changes, Graph, Worktrees, Safety, Repos)'],
     ];
     return (
       <ModalFrame

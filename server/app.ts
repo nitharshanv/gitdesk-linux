@@ -1,9 +1,11 @@
 import express from 'express';
 import path from 'node:path';
 import {
+  addWorktree,
   applyHunkAction,
   cherryPickCommit,
   cloneRepository,
+  compareCommits,
   createBranch,
   createCommit,
   createNewRepository,
@@ -12,29 +14,41 @@ import {
   discardFileChanges,
   ensureWorkspaceReady,
   fetchOrigin,
+  getBranchSafetyCheck,
   getCommandLogs,
   getCommitDetail,
   getCommitFileDiff,
   getCommitHistory,
+  getConflictFileDetail,
   getFileDiff,
+  getLinuxDiagnostics,
+  getReflog,
   getRepoStatus,
   getStashDiff,
   getWorkspaceRoot,
   isElectronMode,
   listRepositories,
+  listWorktrees,
   mergeBranch,
+  openRepositoryInVSCode,
   pullOrigin,
   pushOrigin,
   readRepoFile,
   rebaseBranch,
   registerLocalRepository,
+  removeRepository,
+  removeWorktree,
+  resetToCommit,
+  resolveConflictFile,
   revertCommit,
+  runMergeStateAction,
   runSafeGitConsoleCommand,
   simulateUpstreamCommit,
   stageFiles,
   stashAction,
   stashChanges,
   switchBranch,
+  toggleRepoFavorite,
   undoLastCommit,
   unstageFiles,
   updateRepoConfig,
@@ -112,6 +126,35 @@ export async function createGitDeskApp(options?: {
     }
   });
 
+  app.delete('/api/repos/:repoId', async (req, res) => {
+    try {
+      const deleteFiles =
+        req.query.deleteFiles === 'true' || Boolean((req.body || {}).deleteFiles);
+      const result = await removeRepository(req.params.repoId, deleteFiles);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/repos/:repoId/favorite', async (req, res) => {
+    try {
+      const result = await toggleRepoFavorite(req.params.repoId);
+      res.json(result);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/repos/:repoId/open-vscode', async (req, res) => {
+    try {
+      const result = await openRepositoryInVSCode(req.params.repoId);
+      res.json(result);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
   // Status & Diffs
   app.get('/api/repos/:repoId/status', async (req, res) => {
     try {
@@ -126,9 +169,10 @@ export async function createGitDeskApp(options?: {
     try {
       const filePath = String(req.query.path || '');
       const modeParam = String(req.query.mode || 'combined');
+      const ignoreWhitespace = req.query.ignoreWhitespace === 'true';
       const mode =
         modeParam === 'staged' || modeParam === 'unstaged' ? modeParam : 'combined';
-      const diff = await getFileDiff(req.params.repoId, filePath, mode);
+      const diff = await getFileDiff(req.params.repoId, filePath, mode, ignoreWhitespace);
       res.json({ diff });
     } catch (err) {
       sendError(res, err);
@@ -213,12 +257,24 @@ export async function createGitDeskApp(options?: {
     }
   });
 
-  // History & Commit Details
+  // History, Interactive Graph & Commit Compare
   app.get('/api/repos/:repoId/history', async (req, res) => {
     try {
-      const limit = parseInt(String(req.query.limit || '60'), 10) || 60;
-      const commits = await getCommitHistory(req.params.repoId, limit);
+      const limit = parseInt(String(req.query.limit || '80'), 10) || 80;
+      const allBranches = req.query.allBranches === 'true';
+      const commits = await getCommitHistory(req.params.repoId, limit, allBranches);
       res.json({ commits });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.get('/api/repos/:repoId/compare', async (req, res) => {
+    try {
+      const base = String(req.query.base || '');
+      const head = String(req.query.head || '');
+      const result = await compareCommits(req.params.repoId, base, head);
+      res.json(result);
     } catch (err) {
       sendError(res, err);
     }
@@ -434,6 +490,127 @@ export async function createGitDeskApp(options?: {
       res.json({ ok: true });
     } catch (err) {
       sendError(res, err);
+    }
+  });
+
+  // 3-Way Merge Conflict Resolution
+  app.get('/api/repos/:repoId/conflicts/file', async (req, res) => {
+    try {
+      const filePath = String(req.query.path || '');
+      const detail = await getConflictFileDetail(req.params.repoId, filePath);
+      res.json({ detail });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/repos/:repoId/conflicts/resolve', async (req, res) => {
+    try {
+      const { path: filePath, content, markStaged } = req.body || {};
+      await resolveConflictFile(
+        req.params.repoId,
+        String(filePath || ''),
+        String(content ?? ''),
+        markStaged !== false
+      );
+      res.json({ ok: true });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/repos/:repoId/merge-state/:action', async (req, res) => {
+    try {
+      const action = req.params.action;
+      if (action !== 'continue' && action !== 'abort') {
+        throw new Error('Invalid merge state action.');
+      }
+      const message = await runMergeStateAction(req.params.repoId, action);
+      res.json({ ok: true, message });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  // Git Worktrees
+  app.get('/api/repos/:repoId/worktrees', async (req, res) => {
+    try {
+      const worktrees = await listWorktrees(req.params.repoId);
+      res.json({ worktrees });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/repos/:repoId/worktrees', async (req, res) => {
+    try {
+      const { branchName, folderName, createNewBranch } = req.body || {};
+      const worktrees = await addWorktree(
+        req.params.repoId,
+        String(branchName || ''),
+        folderName ? String(folderName) : undefined,
+        Boolean(createNewBranch)
+      );
+      res.json({ worktrees });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.delete('/api/repos/:repoId/worktrees', async (req, res) => {
+    try {
+      const { worktreePath, force } = req.body || {};
+      const worktrees = await removeWorktree(
+        req.params.repoId,
+        String(worktreePath || ''),
+        Boolean(force)
+      );
+      res.json({ worktrees });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  // Reflog, Safe Reset, Branch Safety Check & Linux Diagnostics
+  app.get('/api/repos/:repoId/reflog', async (req, res) => {
+    try {
+      const limit = parseInt(String(req.query.limit || '50'), 10) || 50;
+      const entries = await getReflog(req.params.repoId, limit);
+      res.json({ entries });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/repos/:repoId/reset', async (req, res) => {
+    try {
+      const { targetSha, mode } = req.body || {};
+      if (mode !== 'soft' && mode !== 'mixed' && mode !== 'hard') {
+        throw new Error('Invalid reset mode.');
+      }
+      await resetToCommit(req.params.repoId, String(targetSha || ''), mode);
+      res.json({ ok: true });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.get('/api/repos/:repoId/branches/safety', async (req, res) => {
+    try {
+      const branch = String(req.query.name || '');
+      const check = await getBranchSafetyCheck(req.params.repoId, branch);
+      res.json(check);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.get('/api/diagnostics/linux', async (_req, res) => {
+    try {
+      const diagnostics = await getLinuxDiagnostics();
+      res.json({ diagnostics });
+    } catch (err) {
+      sendError(res, err, 500);
     }
   });
 

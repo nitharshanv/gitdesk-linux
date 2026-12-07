@@ -8,6 +8,7 @@ export interface GitDeskElectronBridge {
   };
   pickDirectory: () => Promise<string | null>;
   openRepoFolder: (repoId: string) => Promise<boolean>;
+  openInVSCode: (repoId: string) => Promise<{ ok: boolean; binary: string }>;
   onMenuAction: (callback: (action: string) => void) => () => void;
 }
 

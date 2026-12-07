@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Check,
   Code2,
@@ -9,11 +10,13 @@ import {
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
+  GitMerge,
   History,
   RefreshCw,
   RotateCcw,
   Rows2,
   Save,
+  Space,
   Tag,
   Terminal,
   Trash2,
@@ -23,6 +26,7 @@ import type {
   ChangedFile,
   CommitDetail,
   FileDiff,
+  MergeOperationState,
   RepoSummary,
   StashEntry,
 } from '../types/git';
@@ -39,8 +43,12 @@ interface MainViewportProps {
   onDiffScopeChange: (scope: 'combined' | 'unstaged' | 'staged') => void;
   diffViewMode: 'unified' | 'split';
   onDiffViewModeChange: (mode: 'unified' | 'split') => void;
+  ignoreWhitespace: boolean;
+  onToggleIgnoreWhitespace: () => void;
   onHunkAction: (action: 'stage' | 'unstage' | 'discard', fileHeader: string, hunkPatch: string) => void;
   onDiscardFile: (filePath: string) => void;
+  mergeState?: MergeOperationState;
+  onOpenConflictResolver: () => void;
   // Inline editor state
   editingFilePath: string | null;
   editingContent: string;
@@ -67,6 +75,7 @@ interface MainViewportProps {
   onTagCommit: (sha: string) => void;
   // Empty state quick actions
   onOpenFileModal: () => void;
+  onOpenInVSCode: () => void;
   onToggleConsole: () => void;
   onSwitchToHistory: () => void;
   onSimulateUpstream: () => void;
@@ -82,8 +91,12 @@ export const MainViewport: React.FC<MainViewportProps> = ({
   onDiffScopeChange,
   diffViewMode,
   onDiffViewModeChange,
+  ignoreWhitespace,
+  onToggleIgnoreWhitespace,
   onHunkAction,
   onDiscardFile,
+  mergeState,
+  onOpenConflictResolver,
   editingFilePath,
   editingContent,
   editingOriginalContent,
@@ -106,11 +119,52 @@ export const MainViewport: React.FC<MainViewportProps> = ({
   onBranchFromCommit,
   onTagCommit,
   onOpenFileModal,
+  onOpenInVSCode,
   onToggleConsole,
   onSwitchToHistory,
   onSimulateUpstream,
 }) => {
   const [copiedSha, setCopiedSha] = useState(false);
+
+  const hasMergeOrConflict = Boolean(
+    mergeState &&
+      (mergeState.conflictFiles.length > 0 ||
+        mergeState.inMerge ||
+        mergeState.inRebase ||
+        mergeState.inCherryPick)
+  );
+
+  const conflictBanner = hasMergeOrConflict && mergeState ? (
+    <div className="px-4 py-2.5 border-b border-[#d29922]/40 bg-[#fff8c5]/80 dark:bg-[#d29922]/12 flex items-center justify-between gap-3 shrink-0">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <AlertTriangle className="w-4 h-4 text-[#9a6700] dark:text-[#d29922] shrink-0" />
+        <div className="min-w-0">
+          <div className="text-[12px] font-semibold text-[#1f2328] dark:text-[#e6edf3] truncate">
+            {mergeState.inMerge
+              ? 'Merge in progress'
+              : mergeState.inRebase
+                ? 'Rebase in progress'
+                : mergeState.inCherryPick
+                  ? 'Cherry-pick in progress'
+                  : 'Unresolved merge conflicts'}
+          </div>
+          <div className="text-[11px] text-[#57606a] dark:text-[#8b949e] tabular-nums">
+            {mergeState.conflictFiles.length > 0
+              ? `${mergeState.conflictFiles.length} conflicted file${mergeState.conflictFiles.length === 1 ? '' : 's'} require resolution`
+              : 'All conflicts resolved — continue or abort the operation'}
+          </div>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onOpenConflictResolver}
+        className="px-3 py-1.5 text-[12px] font-medium bg-[#2f81f7] hover:bg-[#1f6feb] text-white rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+      >
+        <GitMerge className="w-3.5 h-3.5" />
+        Open 3-Way Conflict Resolver
+      </button>
+    </div>
+  ) : null;
 
   const isDirty = editingFilePath !== null && editingContent !== editingOriginalContent;
 
@@ -451,45 +505,66 @@ export const MainViewport: React.FC<MainViewportProps> = ({
   // 4. CLEAN WORKING TREE EMPTY STATE (Authentic GitHub Desktop Empty View)
   if (!selectedFile) {
     return (
-      <section className="flex-1 min-w-0 flex flex-col items-center justify-center bg-white dark:bg-[#0d1117] p-8 overflow-y-auto">
-        <div className="max-w-lg w-full">
-          <div className="flex items-center gap-3 mb-2">
-            <GitCommitHorizontal className="w-6 h-6 text-[#656d76] dark:text-[#8b949e]" />
-            <h1 className="text-[20px] font-bold tracking-tight text-[#1f2328] dark:text-[#e6edf3]">
-              No local changes
-            </h1>
-          </div>
-          <p className="text-[13px] text-[#656d76] dark:text-[#8b949e] leading-relaxed mb-6">
-            There are no uncommitted changes in{' '}
-            <span className="font-mono text-[#1f2328] dark:text-[#e6edf3]">
-              {repo?.displayPath || '~/projects'}
-            </span>{' '}
-            on branch{' '}
-            <span className="font-mono text-[#1f2328] dark:text-[#e6edf3]">
-              {repo?.branch || 'main'}
-            </span>
-            . Here are some quick actions to continue working:
-          </p>
-
-          <div className="border border-[#d0d7de] dark:border-[#30363d] rounded-lg divide-y divide-[#d0d7de] dark:divide-[#30363d] bg-[#f6f8fa] dark:bg-[#161b22]">
-            <div className="p-4 flex items-center justify-between gap-4">
-              <div>
-                <div className="text-[13px] font-semibold text-[#1f2328] dark:text-[#e6edf3]">
-                  Edit or create a repository file
-                </div>
-                <div className="text-[12px] text-[#656d76] dark:text-[#8b949e] mt-0.5">
-                  Modify files directly on disk to inspect live diffs and stage hunks.
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenFileModal}
-                className="px-3.5 py-1.5 text-[12px] font-medium bg-[#2f81f7] hover:bg-[#1f6feb] text-white rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
-              >
-                <FilePlus2 className="w-3.5 h-3.5" />
-                Open / New File
-              </button>
+      <section className="flex-1 min-w-0 flex flex-col bg-white dark:bg-[#0d1117] h-full overflow-hidden">
+        {conflictBanner}
+        <div className="flex-1 flex flex-col items-center justify-center p-8 overflow-y-auto">
+          <div className="max-w-lg w-full">
+            <div className="flex items-center gap-3 mb-2">
+              <GitCommitHorizontal className="w-6 h-6 text-[#656d76] dark:text-[#8b949e]" />
+              <h1 className="text-[20px] font-bold tracking-tight text-[#1f2328] dark:text-[#e6edf3]">
+                No local changes
+              </h1>
             </div>
+            <p className="text-[13px] text-[#656d76] dark:text-[#8b949e] leading-relaxed mb-6">
+              There are no uncommitted changes in{' '}
+              <span className="font-mono text-[#1f2328] dark:text-[#e6edf3]">
+                {repo?.displayPath || '~/projects'}
+              </span>{' '}
+              on branch{' '}
+              <span className="font-mono text-[#1f2328] dark:text-[#e6edf3]">
+                {repo?.branch || 'main'}
+              </span>
+              . Here are some quick actions to continue working:
+            </p>
+
+            <div className="border border-[#d0d7de] dark:border-[#30363d] rounded-lg divide-y divide-[#d0d7de] dark:divide-[#30363d] bg-[#f6f8fa] dark:bg-[#161b22]">
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-[13px] font-semibold text-[#1f2328] dark:text-[#e6edf3]">
+                    Open in Visual Studio Code
+                  </div>
+                  <div className="text-[12px] text-[#656d76] dark:text-[#8b949e] mt-0.5">
+                    Launch VS Code or VSCodium directly in this repository directory.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenInVSCode}
+                  className="px-3.5 py-1.5 text-[12px] font-medium bg-[#2f81f7] hover:bg-[#1f6feb] text-white rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  Open in VS Code
+                </button>
+              </div>
+
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-[13px] font-semibold text-[#1f2328] dark:text-[#e6edf3]">
+                    Edit or create a repository file
+                  </div>
+                  <div className="text-[12px] text-[#656d76] dark:text-[#8b949e] mt-0.5">
+                    Modify files directly on disk to inspect live diffs and stage hunks.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenFileModal}
+                  className="px-3.5 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  Open / New File
+                </button>
+              </div>
 
             <div className="p-4 flex items-center justify-between gap-4">
               <div>
@@ -549,6 +624,7 @@ export const MainViewport: React.FC<MainViewportProps> = ({
             </div>
           </div>
         </div>
+        </div>
       </section>
     );
   }
@@ -569,6 +645,7 @@ export const MainViewport: React.FC<MainViewportProps> = ({
 
   return (
     <section className="flex-1 min-w-0 flex flex-col bg-white dark:bg-[#0d1117] h-full overflow-hidden">
+      {conflictBanner}
       {/* Diff Toolbar Header */}
       <div className="h-11 px-4 border-b border-[#d0d7de] dark:border-[#30363d] bg-[#f6f8fa] dark:bg-[#161b22] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -638,6 +715,20 @@ export const MainViewport: React.FC<MainViewportProps> = ({
               Split
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onToggleIgnoreWhitespace}
+            title="Ignore whitespace changes (git diff -w)"
+            className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors flex items-center gap-1 whitespace-nowrap ${
+              ignoreWhitespace
+                ? 'bg-[#2f81f7]/12 border-[#2f81f7] text-[#0969da] dark:text-[#58a6ff]'
+                : 'text-[#656d76] dark:text-[#8b949e] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border-[#d0d7de] dark:border-[#30363d]'
+            }`}
+          >
+            <Space className="w-3 h-3" />
+            <span className="hidden xl:inline">Ignore whitespace</span>
+          </button>
 
           {selectedFile.status !== 'D' && (
             <button

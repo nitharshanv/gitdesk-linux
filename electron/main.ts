@@ -10,7 +10,7 @@ import {
 import http from 'node:http';
 import path from 'node:path';
 import { createGitDeskApp } from '../server/app.ts';
-import { getVerifiedRepoFolderPath } from '../server/gitEngine.ts';
+import { getVerifiedRepoFolderPath, openRepositoryInVSCode } from '../server/gitEngine.ts';
 
 // Enable native Wayland/X11 Ozone detection on Linux desktops (GNOME, KDE, Hyprland, Sway)
 if (process.platform === 'linux') {
@@ -102,12 +102,22 @@ function buildNativeLinuxMenu() {
         },
         { type: 'separator' },
         {
+          label: 'Open in Visual Studio Code',
+          accelerator: 'CmdOrCtrl+Shift+A',
+          click: () => sendMenuAction('open-in-vscode'),
+        },
+        {
           label: 'Open in File Manager',
           click: () => sendMenuAction('open-in-fm'),
         },
         {
           label: 'Repository Settings...',
           click: () => sendMenuAction('settings'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Remove Repository...',
+          click: () => sendMenuAction('remove-repo'),
         },
       ],
     },
@@ -133,14 +143,35 @@ function buildNativeLinuxMenu() {
       label: 'View',
       submenu: [
         {
+          label: 'Command Palette...',
+          accelerator: 'CmdOrCtrl+K',
+          click: () => sendMenuAction('command-palette'),
+        },
+        { type: 'separator' },
+        {
           label: 'Changes',
           accelerator: 'CmdOrCtrl+1',
           click: () => sendMenuAction('tab-changes'),
         },
         {
-          label: 'History',
+          label: 'Interactive Git Graph',
           accelerator: 'CmdOrCtrl+2',
-          click: () => sendMenuAction('tab-history'),
+          click: () => sendMenuAction('tab-graph'),
+        },
+        {
+          label: 'Git Worktrees',
+          accelerator: 'CmdOrCtrl+3',
+          click: () => sendMenuAction('tab-worktrees'),
+        },
+        {
+          label: 'Safety & Reflog Center',
+          accelerator: 'CmdOrCtrl+4',
+          click: () => sendMenuAction('tab-safety'),
+        },
+        {
+          label: 'Repositories Dashboard',
+          accelerator: 'CmdOrCtrl+5',
+          click: () => sendMenuAction('tab-dashboard'),
         },
         { type: 'separator' },
         {
@@ -235,6 +266,17 @@ function registerIpcHandlers() {
       throw new Error(errMsg);
     }
     return true;
+  });
+
+  ipcMain.handle('shell:openInVSCode', async (_event, repoId: unknown) => {
+    if (typeof repoId !== 'string' || !repoId.trim()) {
+      throw new Error('Invalid repository identifier.');
+    }
+    const result = await openRepositoryInVSCode(repoId);
+    if (!result.ok) {
+      throw new Error(result.message);
+    }
+    return { ok: true, binary: result.binary || 'code' };
   });
 }
 

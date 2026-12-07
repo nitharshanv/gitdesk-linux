@@ -4,6 +4,8 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  Code2,
+  Command,
   Download,
   FilePlus2,
   FolderGit2,
@@ -16,6 +18,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Star,
   Sun,
   Terminal,
   Trash2,
@@ -34,6 +37,11 @@ interface TopToolbarProps {
   openMenu: 'repo' | 'branch' | 'sync' | null;
   onSetOpenMenu: (menu: 'repo' | 'branch' | 'sync' | null) => void;
   onSelectRepo: (repoId: string) => void;
+  onToggleFavoriteRepo: (repoId: string) => void;
+  onRequestRemoveRepo: (repo: RepoSummary) => void;
+  onOpenInVSCode: (repoId: string) => void;
+  onOpenDashboard: () => void;
+  onOpenCommandPalette: () => void;
   onCheckoutBranch: (branchName: string) => void;
   onDeleteBranch: (branchName: string) => void;
   onOpenCreateRepo: () => void;
@@ -76,6 +84,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   openMenu,
   onSetOpenMenu,
   onSelectRepo,
+  onToggleFavoriteRepo,
+  onRequestRemoveRepo,
+  onOpenInVSCode,
+  onOpenDashboard,
+  onOpenCommandPalette,
   onCheckoutBranch,
   onDeleteBranch,
   onOpenCreateRepo,
@@ -242,26 +255,41 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   filteredRepos.map((repo) => {
                     const isSelected = repo.id === activeRepo?.id;
                     return (
-                      <button
+                      <div
                         key={repo.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectRepo(repo.id);
-                          onSetOpenMenu(null);
-                        }}
-                        className={`w-full px-3.5 py-2.5 text-left flex items-start gap-2.5 transition-colors ${
+                        className={`group px-3 py-2 flex items-start gap-2 transition-colors ${
                           isSelected
                             ? 'bg-[#ddf4ff]/60 dark:bg-[#1f6feb]/15'
                             : 'hover:bg-[#f6f8fa] dark:hover:bg-[#21262d]'
                         }`}
                       >
-                        <div className="pt-0.5 w-4 shrink-0">
-                          {isSelected && <Check className="w-3.5 h-3.5 text-[#2f81f7]" />}
-                        </div>
-                        <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFavoriteRepo(repo.id);
+                          }}
+                          title={repo.isFavorite ? 'Remove favorite' : 'Pin favorite'}
+                          className="pt-0.5 text-[#656d76] hover:text-[#d29922] shrink-0"
+                        >
+                          <Star
+                            className={`w-3.5 h-3.5 ${
+                              repo.isFavorite ? 'fill-[#d29922] text-[#d29922]' : ''
+                            }`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectRepo(repo.id);
+                            onSetOpenMenu(null);
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13px] font-semibold text-[#1f2328] dark:text-[#e6edf3] truncate">
-                              {repo.name}
+                            <span className="text-[13px] font-semibold text-[#1f2328] dark:text-[#e6edf3] truncate flex items-center gap-1.5">
+                              {isSelected && <Check className="w-3.5 h-3.5 text-[#2f81f7] shrink-0" />}
+                              <span className="truncate">{repo.name}</span>
                             </span>
                             {repo.changedCount > 0 && (
                               <span className="text-[11px] font-mono tabular-nums text-[#d29922] shrink-0">
@@ -274,8 +302,35 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                             <span aria-hidden="true">·</span>
                             <span className="shrink-0">{repo.branch}</span>
                           </div>
+                        </button>
+
+                        <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSetOpenMenu(null);
+                              onOpenInVSCode(repo.id);
+                            }}
+                            title={`Open ${repo.name} in VS Code`}
+                            className="p-1 rounded text-[#656d76] hover:text-[#2f81f7] hover:bg-[#eaeef2] dark:hover:bg-[#30363d]"
+                          >
+                            <Code2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSetOpenMenu(null);
+                              onRequestRemoveRepo(repo);
+                            }}
+                            title={`Remove ${repo.name}`}
+                            className="p-1 rounded text-[#656d76] hover:text-[#cf222e] dark:hover:text-[#f85149] hover:bg-[#eaeef2] dark:hover:bg-[#30363d]"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                      </button>
+                      </div>
                     );
                   })
                 )}
@@ -310,11 +365,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     type="button"
                     onClick={() => {
                       onSetOpenMenu(null);
-                      onOpenCreateRepo();
+                      onOpenDashboard();
                     }}
                     className="flex-1 px-3 py-1.5 text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] rounded-md transition-colors whitespace-nowrap"
                   >
-                    Create new...
+                    All repositories...
                   </button>
                 </div>
               </div>
@@ -605,6 +660,17 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
       {/* Right Utility Actions */}
       <div className="flex items-center gap-1.5 px-3 shrink-0">
+        <button
+          type="button"
+          onClick={() => activeRepo && onOpenInVSCode(activeRepo.id)}
+          disabled={!activeRepo}
+          className="h-8 px-2.5 rounded-md text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+          title="Open active repository in Visual Studio Code (Ctrl+Shift+A)"
+        >
+          <Code2 className="w-3.5 h-3.5 text-[#2f81f7]" />
+          <span className="hidden xl:inline">VS Code</span>
+        </button>
+
         {isElectron && onOpenInFileManager && (
           <button
             type="button"
@@ -620,13 +686,23 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
         <button
           type="button"
+          onClick={onOpenCommandPalette}
+          className="h-8 px-2.5 rounded-md text-[12px] font-medium text-[#656d76] dark:text-[#8b949e] hover:text-[#1f2328] dark:hover:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+          title="Open Command Palette (Ctrl+K)"
+        >
+          <Command className="w-3.5 h-3.5" />
+          <span className="hidden 2xl:inline font-mono text-[11px]">Ctrl+K</span>
+        </button>
+
+        <button
+          type="button"
           onClick={onOpenFileModal}
           disabled={!activeRepo}
-          className="h-8 px-2.5 rounded-md text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+          className="h-8 px-2.5 rounded-md text-[12px] font-medium text-[#1f2328] dark:text-[#e6edf3] bg-white dark:bg-[#21262d] hover:bg-[#eaeef2] dark:hover:bg-[#30363d] border border-[#d0d7de] dark:border-[#30363d] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
           title="Open or create a file in repository"
         >
           <FilePlus2 className="w-3.5 h-3.5 text-[#656d76] dark:text-[#8b949e]" />
-          <span className="hidden lg:inline">Open / New File</span>
+          <span className="hidden xl:inline">File</span>
         </button>
 
         <button
@@ -640,7 +716,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           title="Toggle Git Console (Ctrl+`)"
         >
           <Terminal className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">Console</span>
+          <span className="hidden xl:inline">Console</span>
         </button>
 
         <button

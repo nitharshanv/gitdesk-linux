@@ -13,6 +13,9 @@ export interface RepoSummary {
   lastCommitMessage: string;
   lastCommitTime: string;
   description: string;
+  isFavorite?: boolean;
+  isExternal?: boolean;
+  hasConflicts?: boolean;
 }
 
 export interface ChangedFile {
@@ -108,6 +111,81 @@ export interface StashEntry {
   files: string[];
 }
 
+export interface MergeOperationState {
+  inMerge: boolean;
+  inRebase: boolean;
+  inCherryPick: boolean;
+  conflictFiles: string[];
+}
+
+export interface ConflictBlock {
+  id: string;
+  startLine: number;
+  endLine: number;
+  currentLabel: string;
+  incomingLabel: string;
+  baseContent: string;
+  currentContent: string;
+  incomingContent: string;
+}
+
+export interface ConflictFileDetail {
+  path: string;
+  rawContent: string;
+  baseFileContent: string;
+  currentFileContent: string;
+  incomingFileContent: string;
+  blocks: ConflictBlock[];
+}
+
+export interface WorktreeInfo {
+  path: string;
+  displayPath: string;
+  head: string;
+  branch: string | null;
+  isMain: boolean;
+  isBare: boolean;
+  isDetached: boolean;
+  isLocked: boolean;
+}
+
+export interface ReflogEntry {
+  selector: string;
+  sha: string;
+  shortSha: string;
+  action: string;
+  subject: string;
+  relativeDate: string;
+  authorName: string;
+}
+
+export interface CommitCompareResult {
+  baseSha: string;
+  headSha: string;
+  files: Array<{
+    path: string;
+    status: FileStatusCode;
+    additions: number;
+    deletions: number;
+  }>;
+  diffs: FileDiff[];
+}
+
+export interface LinuxDiagnostics {
+  platform: string;
+  gitInstalled: boolean;
+  gitVersion: string;
+  ghInstalled: boolean;
+  ghAuthenticated: boolean;
+  ghAccount: string;
+  sshKeys: string[];
+  sshAgentActive: boolean;
+  gpgInstalled: boolean;
+  credentialHelper: string;
+  vscodeBinary: string | null;
+  displayServer: string;
+}
+
 export interface RepoStatusPayload {
   repo: RepoSummary;
   files: ChangedFile[];
@@ -123,6 +201,7 @@ export interface RepoStatusPayload {
   lastCommit: CommitEntry | null;
   canUndoLastCommit: boolean;
   hasConflicts: boolean;
+  mergeState: MergeOperationState;
   trackedFiles: string[];
   lastFetchedAt: string | null;
 }

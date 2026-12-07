@@ -5,16 +5,23 @@ import { promisify } from 'node:util';
 import type {
   BranchInfo,
   ChangedFile,
+  CommitCompareResult,
   CommitDetail,
   CommitEntry,
+  ConflictBlock,
+  ConflictFileDetail,
   DiffHunk,
   DiffLine,
   FileDiff,
   FileStatusCode,
   GitCommandLogEntry,
+  LinuxDiagnostics,
+  MergeOperationState,
+  ReflogEntry,
   RepoStatusPayload,
   RepoSummary,
   StashEntry,
+  WorktreeInfo,
 } from '../src/types/git.ts';
 
 import os from 'node:os';
@@ -107,6 +114,8 @@ interface RepoMetaStore {
   descriptions: Record<string, string>;
   lastFetched: Record<string, string>;
   externalRepos: Record<string, string>;
+  favorites: Record<string, boolean>;
+  hiddenRepos: Record<string, boolean>;
 }
 
 const commandLogs: GitCommandLogEntry[] = [];
@@ -157,9 +166,11 @@ async function readMeta(): Promise<RepoMetaStore> {
       descriptions: parsed.descriptions || {},
       lastFetched: parsed.lastFetched || {},
       externalRepos,
+      favorites: parsed.favorites || {},
+      hiddenRepos: parsed.hiddenRepos || {},
     };
   } catch {
-    return { descriptions: {}, lastFetched: {}, externalRepos: {} };
+    return { descriptions: {}, lastFetched: {}, externalRepos: {}, favorites: {}, hiddenRepos: {} };
   }
 }
 
@@ -601,7 +612,13 @@ async function seedDemoRepositories(): Promise<void> {
   const existing = await fs.readdir(reposDir).catch(() => []);
   if (existing.length > 0) return;
 
-  const meta: RepoMetaStore = { descriptions: {}, lastFetched: {}, externalRepos: {} };
+  const meta: RepoMetaStore = {
+    descriptions: {},
+    lastFetched: {},
+    externalRepos: {},
+    favorites: { 'hyprland-dots': true },
+    hiddenRepos: {},
+  };
   const authorEnv = (dateIso: string, name = 'Elena Vance', email = 'elena@linuxcraft.dev') => ({
     GIT_AUTHOR_NAME: name,
     GIT_AUTHOR_EMAIL: email,
@@ -883,21 +900,22 @@ export async function listRepositories(): Promise<RepoSummary[]> {
   const meta = await readMeta();
   const summaries: RepoSummary[] = [];
 
-  const candidates: Array<{ id: string; repoDir: string }> = [];
+  const candidates: Array<{ id: string; repoDir: string; isExternal: boolean }> = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    candidates.push({ id: entry.name, repoDir: path.join(reposDir, entry.name) });
+    if (meta.hiddenRepos[entry.name]) continue;
+    candidates.push({ id: entry.name, repoDir: path.join(reposDir, entry.name), isExternal: false });
   }
   if (isElectronMode()) {
     for (const [id, dir] of Object.entries(meta.externalRepos)) {
       if (typeof dir === 'string' && path.isAbsolute(dir)) {
-        candidates.push({ id, repoDir: path.resolve(dir) });
+        candidates.push({ id, repoDir: path.resolve(dir), isExternal: true });
       }
     }
   }
 
   for (const candidate of candidates) {
-    const { id, repoDir } = candidate;
+    const { id, repoDir, isExternal } = candidate;
     const gitDir = path.join(repoDir, '.git');
     try {
       await fs.access(gitDir);
@@ -914,9 +932,11 @@ export async function listRepositories(): Promise<RepoSummary[]> {
     const statusRes = await runGit(repoDir, ['status', '--porcelain=v1', '-uall'], {
       allowNonZero: true,
     });
-    const changedCount = statusRes.stdout
-      .split('\n')
-      .filter((line) => line.length >= 3).length;
+    const statusLines = statusRes.stdout.split('\n').filter((line) => line.length >= 3);
+    const changedCount = statusLines.length;
+    const hasConflicts = statusLines.some(
+      (line) => line[0] === 'U' || line[1] === 'U' || (line[0] === 'A' && line[1] === 'A')
+    );
 
     const remoteRes = await runGit(repoDir, ['remote', 'get-url', 'origin'], {
       allowNonZero: true,
@@ -945,10 +965,18 @@ export async function listRepositories(): Promise<RepoSummary[]> {
       lastCommitMessage,
       lastCommitTime,
       description: meta.descriptions[id] || 'Local Linux Git repository',
+      isFavorite: Boolean(meta.favorites[id]),
+      isExternal,
+      hasConflicts,
     });
   }
 
-  summaries.sort((a, b) => a.name.localeCompare(b.name));
+  summaries.sort((a, b) => {
+    if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) {
+      return a.isFavorite ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name);
+  });
   return summaries;
 }
 
@@ -1125,6 +1153,12 @@ export async function getRepoStatus(repoId: string): Promise<RepoStatusPayload> 
   const lastCommit = commits[0] || null;
   const canUndoLastCommit = Boolean(lastCommit && commits.length >= 1 && (ahead > 0 || !rawRemote));
 
+  // Merge / Rebase / Cherry-pick operation state
+  const mergeState = await detectMergeOperationState(repoDir);
+  if (mergeState.conflictFiles.length > 0) {
+    hasConflicts = true;
+  }
+
   // Tracked files list (for file opener / editor)
   const lsRes = await runGit(repoDir, ['ls-files'], { allowNonZero: true });
   const trackedFiles = lsRes.stdout.split('\n').filter(Boolean);
@@ -1143,6 +1177,9 @@ export async function getRepoStatus(repoId: string): Promise<RepoStatusPayload> 
       lastCommitMessage: lastCommit?.subject || 'No commits yet',
       lastCommitTime: lastCommit?.relativeDate || 'Just now',
       description: meta.descriptions[repoId] || 'Local Linux Git repository',
+      isFavorite: Boolean(meta.favorites[repoId]),
+      isExternal: Boolean(isElectronMode() && meta.externalRepos[repoId]),
+      hasConflicts,
     },
     files,
     branches,
@@ -1157,6 +1194,7 @@ export async function getRepoStatus(repoId: string): Promise<RepoStatusPayload> 
     lastCommit,
     canUndoLastCommit,
     hasConflicts,
+    mergeState,
     trackedFiles,
     lastFetchedAt: meta.lastFetched[repoId] || null,
   };
@@ -1165,7 +1203,8 @@ export async function getRepoStatus(repoId: string): Promise<RepoStatusPayload> 
 export async function getFileDiff(
   repoId: string,
   relPath: string,
-  mode: 'unstaged' | 'staged' | 'combined' = 'combined'
+  mode: 'unstaged' | 'staged' | 'combined' = 'combined',
+  ignoreWhitespace = false
 ): Promise<FileDiff> {
   const repoDir = resolveRepoDir(repoId);
   const { absPath, normRel } = resolveRepoFile(repoDir, relPath);
@@ -1235,18 +1274,19 @@ export async function getFileDiff(
     };
   }
 
+  const wsFlags = ignoreWhitespace ? ['-w'] : [];
   let args: string[];
   if (mode === 'staged') {
-    args = ['diff', '--cached', '--no-color', '-U3', '--', normRel];
+    args = ['diff', '--cached', '--no-color', '-U3', ...wsFlags, '--', normRel];
   } else if (mode === 'unstaged') {
-    args = ['diff', '--no-color', '-U3', '--', normRel];
+    args = ['diff', '--no-color', '-U3', ...wsFlags, '--', normRel];
   } else {
     // Prefer unstaged if present, otherwise staged, or HEAD diff
     const hasHead = (await runGit(repoDir, ['rev-parse', '--verify', 'HEAD'], { allowNonZero: true })).exitCode === 0;
     if (hasHead) {
-      args = ['diff', 'HEAD', '--no-color', '-U3', '--', normRel];
+      args = ['diff', 'HEAD', '--no-color', '-U3', ...wsFlags, '--', normRel];
     } else {
-      args = ['diff', '--cached', '--no-color', '-U3', '--', normRel];
+      args = ['diff', '--cached', '--no-color', '-U3', ...wsFlags, '--', normRel];
     }
   }
 
@@ -1364,7 +1404,11 @@ export async function undoLastCommit(repoId: string): Promise<void> {
   await runGit(repoDir, ['reset', '--soft', 'HEAD~1'], { logRepoId: repoId });
 }
 
-export async function getCommitHistory(repoId: string, limit = 60): Promise<CommitEntry[]> {
+export async function getCommitHistory(
+  repoId: string,
+  limit = 60,
+  allBranches = false
+): Promise<CommitEntry[]> {
   const repoDir = resolveRepoDir(repoId);
   const hasHead = (await runGit(repoDir, ['rev-parse', '--verify', 'HEAD'], { allowNonZero: true })).exitCode === 0;
   if (!hasHead) return [];
@@ -1379,7 +1423,12 @@ export async function getCommitHistory(repoId: string, limit = 60): Promise<Comm
   }
 
   const fmt = '%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%ae%x1f%aI%x1f%cr%x1f%D%x1f%P%x1e';
-  const res = await runGit(repoDir, ['log', `-n`, String(Math.min(limit, 150)), `--format=${fmt}`]);
+  const args = ['log'];
+  if (allBranches) {
+    args.push('--all', '--topo-order');
+  }
+  args.push('-n', String(Math.min(limit, 200)), `--format=${fmt}`);
+  const res = await runGit(repoDir, args);
 
   const commits: CommitEntry[] = [];
   for (const record of res.stdout.split('\x1e')) {
@@ -1518,14 +1567,28 @@ export async function deleteBranch(repoId: string, branchName: string, force = f
 export async function mergeBranch(repoId: string, sourceBranch: string): Promise<string> {
   const repoDir = resolveRepoDir(repoId);
   const safeName = validateRefName(sourceBranch, 'branch');
-  const res = await runGit(repoDir, ['merge', safeName], { logRepoId: repoId });
+  const res = await runGit(repoDir, ['merge', safeName], { logRepoId: repoId, allowNonZero: true });
+  if (res.exitCode !== 0) {
+    const combined = `${res.stdout}\n${res.stderr}`;
+    if (combined.includes('CONFLICT') || combined.includes('Automatic merge failed')) {
+      return `Merge paused with conflicts — resolve them in the 3-way Conflict Resolver.`;
+    }
+    throw new Error(res.stderr.trim() || res.stdout.trim() || `Merge ${safeName} failed.`);
+  }
   return res.stdout.trim() || `Merged ${safeName}`;
 }
 
 export async function rebaseBranch(repoId: string, ontoBranch: string): Promise<string> {
   const repoDir = resolveRepoDir(repoId);
   const safeName = validateRefName(ontoBranch, 'branch');
-  const res = await runGit(repoDir, ['rebase', safeName], { logRepoId: repoId });
+  const res = await runGit(repoDir, ['rebase', safeName], { logRepoId: repoId, allowNonZero: true });
+  if (res.exitCode !== 0) {
+    const combined = `${res.stdout}\n${res.stderr}`;
+    if (combined.includes('CONFLICT') || combined.includes('could not apply')) {
+      return `Rebase paused with conflicts — resolve them in the 3-way Conflict Resolver.`;
+    }
+    throw new Error(res.stderr.trim() || res.stdout.trim() || `Rebase onto ${safeName} failed.`);
+  }
   return res.stdout.trim() || `Rebased onto ${safeName}`;
 }
 
@@ -1896,5 +1959,520 @@ export async function runSafeGitConsoleCommand(
     output: [res.stdout, res.stderr].filter(Boolean).join('\n').trim() || '(no output)',
     exitCode: res.exitCode,
     command: `git ${args.join(' ')}`,
+  };
+}
+
+// =========================================================================
+// v2.0 FEATURES: Remove Repo, Favorites, VS Code, Conflicts, Worktrees,
+// Reflog & Safety, Commit Compare, and Linux Diagnostics
+// =========================================================================
+
+export async function toggleRepoFavorite(repoId: string): Promise<{ isFavorite: boolean }> {
+  const cleanId = validateRepoId(repoId);
+  const meta = await readMeta();
+  const next = !meta.favorites[cleanId];
+  meta.favorites[cleanId] = next;
+  await writeMeta(meta);
+  return { isFavorite: next };
+}
+
+export async function removeRepository(
+  repoId: string,
+  deleteFiles = false
+): Promise<{ removedId: string; deletedFromDisk: boolean }> {
+  const cleanId = validateRepoId(repoId);
+  const meta = await readMeta();
+
+  // Case 1: External local repository registered via Electron — NEVER delete user's files on disk
+  if (meta.externalRepos[cleanId]) {
+    delete meta.externalRepos[cleanId];
+    delete meta.descriptions[cleanId];
+    delete meta.lastFetched[cleanId];
+    delete meta.favorites[cleanId];
+    externalRepoPaths.delete(cleanId);
+    await writeMeta(meta);
+    return { removedId: cleanId, deletedFromDisk: false };
+  }
+
+  // Case 2: Workspace-managed repository inside getReposDir()
+  const reposDir = getReposDir();
+  const resolved = path.resolve(reposDir, cleanId);
+  if (!resolved.startsWith(reposDir + path.sep)) {
+    throw new Error('Repository path escapes workspace boundary.');
+  }
+
+  if (deleteFiles) {
+    await fs.rm(resolved, { recursive: true, force: true });
+    const bareDir = path.resolve(getRemotesDir(), `${cleanId}.git`);
+    if (bareDir.startsWith(getRemotesDir() + path.sep)) {
+      await fs.rm(bareDir, { recursive: true, force: true });
+    }
+    const wtRoot = path.resolve(getWorkspaceRoot(), 'worktrees', cleanId);
+    if (wtRoot.startsWith(path.resolve(getWorkspaceRoot(), 'worktrees') + path.sep)) {
+      await fs.rm(wtRoot, { recursive: true, force: true });
+    }
+    delete meta.descriptions[cleanId];
+    delete meta.lastFetched[cleanId];
+    delete meta.favorites[cleanId];
+    delete meta.hiddenRepos[cleanId];
+    await writeMeta(meta);
+    return { removedId: cleanId, deletedFromDisk: true };
+  }
+
+  // Soft remove from GitDesk list without deleting files
+  meta.hiddenRepos[cleanId] = true;
+  delete meta.favorites[cleanId];
+  await writeMeta(meta);
+  return { removedId: cleanId, deletedFromDisk: false };
+}
+
+const VSCODE_BINARIES = ['code', 'codium', 'code-insiders'] as const;
+
+export async function findVSCodeBinary(): Promise<string | null> {
+  for (const bin of VSCODE_BINARIES) {
+    try {
+      const { stdout } = await execFileAsync('which', [bin], { timeout: 2000 });
+      if (stdout.trim()) return bin;
+    } catch {
+      // try next binary
+    }
+  }
+  return null;
+}
+
+export async function openRepositoryInVSCode(
+  repoId: string
+): Promise<{ ok: boolean; binary: string | null; command: string; message: string }> {
+  const dir = await getVerifiedRepoFolderPath(repoId);
+  const displayPath = formatLinuxDisplayPath(dir, repoId);
+  const bin = await findVSCodeBinary();
+  if (!bin) {
+    return {
+      ok: false,
+      binary: null,
+      command: `code "${dir}"`,
+      message: `VS Code CLI ("code" or "codium") was not found in PATH. Run: code "${displayPath}"`,
+    };
+  }
+  const child = spawn(bin, [dir], {
+    detached: true,
+    stdio: 'ignore',
+    shell: false,
+  });
+  child.unref();
+  return {
+    ok: true,
+    binary: bin,
+    command: `${bin} "${displayPath}"`,
+    message: `Opened ${repoId} in ${bin === 'codium' ? 'VSCodium' : 'VS Code'}`,
+  };
+}
+
+async function detectMergeOperationState(repoDir: string): Promise<MergeOperationState> {
+  const gitDirRes = await runGit(repoDir, ['rev-parse', '--git-dir'], { allowNonZero: true });
+  const rawGitDir = gitDirRes.stdout.trim() || '.git';
+  const gitDir = path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(repoDir, rawGitDir);
+
+  const exists = async (name: string) => {
+    try {
+      await fs.access(path.join(gitDir, name));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const [inMerge, inRebaseMerge, inRebaseApply, inCherryPick, unmergedRes] = await Promise.all([
+    exists('MERGE_HEAD'),
+    exists('rebase-merge'),
+    exists('rebase-apply'),
+    exists('CHERRY_PICK_HEAD'),
+    runGit(repoDir, ['diff', '--name-only', '--diff-filter=U'], { allowNonZero: true }),
+  ]);
+
+  const conflictFiles = unmergedRes.stdout
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return {
+    inMerge,
+    inRebase: inRebaseMerge || inRebaseApply,
+    inCherryPick,
+    conflictFiles,
+  };
+}
+
+function parseConflictBlocks(rawContent: string): ConflictBlock[] {
+  const lines = rawContent.replace(/\r\n/g, '\n').split('\n');
+  const blocks: ConflictBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    if (lines[i].startsWith('<<<<<<<')) {
+      const startLine = i;
+      const currentLabel = lines[i].slice(7).trim() || 'Current (HEAD)';
+      const currentLines: string[] = [];
+      const baseLines: string[] = [];
+      const incomingLines: string[] = [];
+      let state: 'current' | 'base' | 'incoming' = 'current';
+      let incomingLabel = 'Incoming';
+      i++;
+
+      while (i < lines.length) {
+        const line = lines[i];
+        if (line.startsWith('|||||||')) {
+          state = 'base';
+        } else if (line.startsWith('=======')) {
+          state = 'incoming';
+        } else if (line.startsWith('>>>>>>>')) {
+          incomingLabel = line.slice(7).trim() || 'Incoming';
+          blocks.push({
+            id: `conflict-${blocks.length}-${startLine}`,
+            startLine,
+            endLine: i,
+            currentLabel,
+            incomingLabel,
+            baseContent: baseLines.join('\n'),
+            currentContent: currentLines.join('\n'),
+            incomingContent: incomingLines.join('\n'),
+          });
+          break;
+        } else if (state === 'current') {
+          currentLines.push(line);
+        } else if (state === 'base') {
+          baseLines.push(line);
+        } else {
+          incomingLines.push(line);
+        }
+        i++;
+      }
+    }
+    i++;
+  }
+
+  return blocks;
+}
+
+export async function getConflictFileDetail(
+  repoId: string,
+  relPath: string
+): Promise<ConflictFileDetail> {
+  const repoDir = resolveRepoDir(repoId);
+  const { absPath, normRel } = resolveRepoFile(repoDir, relPath);
+  const rawContent = await fs.readFile(absPath, 'utf8');
+
+  const [baseRes, currentRes, incomingRes] = await Promise.all([
+    runGit(repoDir, ['show', `:1:${normRel}`], { allowNonZero: true }),
+    runGit(repoDir, ['show', `:2:${normRel}`], { allowNonZero: true }),
+    runGit(repoDir, ['show', `:3:${normRel}`], { allowNonZero: true }),
+  ]);
+
+  return {
+    path: normRel,
+    rawContent,
+    baseFileContent: baseRes.exitCode === 0 ? baseRes.stdout : '',
+    currentFileContent: currentRes.exitCode === 0 ? currentRes.stdout : '',
+    incomingFileContent: incomingRes.exitCode === 0 ? incomingRes.stdout : '',
+    blocks: parseConflictBlocks(rawContent),
+  };
+}
+
+export async function resolveConflictFile(
+  repoId: string,
+  relPath: string,
+  resolvedContent: string,
+  markStaged = true
+): Promise<void> {
+  await writeRepoFile(repoId, relPath, resolvedContent);
+  if (markStaged) {
+    await stageFiles(repoId, [relPath]);
+  }
+}
+
+export async function runMergeStateAction(
+  repoId: string,
+  action: 'continue' | 'abort'
+): Promise<string> {
+  const repoDir = resolveRepoDir(repoId);
+  const state = await detectMergeOperationState(repoDir);
+
+  if (state.inRebase) {
+    const args = action === 'continue' ? ['rebase', '--continue'] : ['rebase', '--abort'];
+    await runGit(repoDir, args, { logRepoId: repoId, env: { GIT_EDITOR: 'true' } });
+    return action === 'continue' ? 'Continued rebase' : 'Aborted rebase';
+  }
+  if (state.inCherryPick) {
+    const args = action === 'continue' ? ['cherry-pick', '--continue'] : ['cherry-pick', '--abort'];
+    await runGit(repoDir, args, { logRepoId: repoId, env: { GIT_EDITOR: 'true' } });
+    return action === 'continue' ? 'Continued cherry-pick' : 'Aborted cherry-pick';
+  }
+  if (state.inMerge) {
+    if (action === 'abort') {
+      await runGit(repoDir, ['merge', '--abort'], { logRepoId: repoId });
+      return 'Aborted merge';
+    }
+    await runGit(repoDir, ['commit', '--no-edit'], {
+      logRepoId: repoId,
+      env: { GIT_EDITOR: 'true' },
+    });
+    return 'Completed merge commit';
+  }
+  throw new Error('No active merge, rebase, or cherry-pick operation is in progress.');
+}
+
+export async function compareCommits(
+  repoId: string,
+  baseSha: string,
+  headSha: string
+): Promise<CommitCompareResult> {
+  const repoDir = resolveRepoDir(repoId);
+  const safeBase = validateSha(baseSha);
+  const safeHead = validateSha(headSha);
+
+  const [statusRes, numstatRes] = await Promise.all([
+    runGit(repoDir, ['diff', '--name-status', safeBase, safeHead]),
+    runGit(repoDir, ['diff', '--numstat', safeBase, safeHead]),
+  ]);
+
+  const numMap = new Map<string, { additions: number; deletions: number }>();
+  for (const line of numstatRes.stdout.split('\n')) {
+    if (!line.trim()) continue;
+    const [a, d, ...rest] = line.split('\t');
+    const fp = rest.join('\t');
+    numMap.set(fp, {
+      additions: a === '-' ? 0 : parseInt(a, 10) || 0,
+      deletions: d === '-' ? 0 : parseInt(d, 10) || 0,
+    });
+  }
+
+  const files: CommitCompareResult['files'] = [];
+  const diffs: FileDiff[] = [];
+
+  for (const line of statusRes.stdout.split('\n')) {
+    if (!line.trim()) continue;
+    const parts = line.split('\t');
+    const code = (parts[0]?.[0] || 'M') as FileStatusCode;
+    const fp = parts.length >= 3 ? parts[2] : parts[1];
+    if (!fp) continue;
+    const nums = numMap.get(fp) || { additions: 0, deletions: 0 };
+    const mappedStatus: FileStatusCode = ['M', 'A', 'D', 'R', 'C'].includes(code) ? code : 'M';
+    files.push({
+      path: fp,
+      status: mappedStatus,
+      additions: nums.additions,
+      deletions: nums.deletions,
+    });
+
+    if (diffs.length < 30) {
+      const diffRes = await runGit(
+        repoDir,
+        ['diff', '--no-color', '-U3', safeBase, safeHead, '--', fp],
+        { allowNonZero: true }
+      );
+      diffs.push(parseUnifiedDiff(diffRes.stdout, fp, mappedStatus));
+    }
+  }
+
+  return { baseSha: safeBase, headSha: safeHead, files, diffs };
+}
+
+export async function listWorktrees(repoId: string): Promise<WorktreeInfo[]> {
+  const repoDir = resolveRepoDir(repoId);
+  const res = await runGit(repoDir, ['worktree', 'list', '--porcelain'], { allowNonZero: true });
+  if (res.exitCode !== 0) return [];
+
+  const blocks = res.stdout.trim().split(/\n\n+/).filter(Boolean);
+  const items: WorktreeInfo[] = [];
+
+  for (let idx = 0; idx < blocks.length; idx++) {
+    const lines = blocks[idx].split('\n');
+    let wtPath = '';
+    let head = '';
+    let branch: string | null = null;
+    let isBare = false;
+    let isDetached = false;
+    let isLocked = false;
+
+    for (const l of lines) {
+      if (l.startsWith('worktree ')) wtPath = l.slice('worktree '.length).trim();
+      else if (l.startsWith('HEAD ')) head = l.slice('HEAD '.length).trim().slice(0, 7);
+      else if (l.startsWith('branch ')) branch = l.slice('branch '.length).trim().replace(/^refs\/heads\//, '');
+      else if (l === 'bare') isBare = true;
+      else if (l === 'detached') isDetached = true;
+      else if (l === 'locked' || l.startsWith('locked ')) isLocked = true;
+    }
+
+    if (wtPath) {
+      items.push({
+        path: wtPath,
+        displayPath: formatLinuxDisplayPath(wtPath, path.basename(wtPath)),
+        head,
+        branch,
+        isMain: idx === 0 || path.resolve(wtPath) === path.resolve(repoDir),
+        isBare,
+        isDetached,
+        isLocked,
+      });
+    }
+  }
+
+  return items;
+}
+
+export async function addWorktree(
+  repoId: string,
+  branchName: string,
+  folderName?: string,
+  createNewBranch = false
+): Promise<WorktreeInfo[]> {
+  const repoDir = resolveRepoDir(repoId);
+  const safeBranch = validateRefName(branchName, 'branch');
+  const rawFolder = folderName?.trim() || safeBranch.replace(/[^a-zA-Z0-9._-]/g, '-');
+  const safeFolder = validateRepoId(rawFolder);
+
+  const worktreesBase = path.resolve(getWorkspaceRoot(), 'worktrees', validateRepoId(repoId));
+  await fs.mkdir(worktreesBase, { recursive: true });
+  const targetDir = path.resolve(worktreesBase, safeFolder);
+  if (!targetDir.startsWith(worktreesBase + path.sep)) {
+    throw new Error('Worktree path escapes workspace boundary.');
+  }
+
+  const args = createNewBranch
+    ? ['worktree', 'add', '-b', safeBranch, targetDir]
+    : ['worktree', 'add', targetDir, safeBranch];
+  await runGit(repoDir, args, { logRepoId: repoId });
+  return listWorktrees(repoId);
+}
+
+export async function removeWorktree(
+  repoId: string,
+  worktreePath: string,
+  force = false
+): Promise<WorktreeInfo[]> {
+  const repoDir = resolveRepoDir(repoId);
+  const existing = await listWorktrees(repoId);
+  const target = existing.find((w) => path.resolve(w.path) === path.resolve(worktreePath));
+  if (!target) {
+    throw new Error('Worktree not found for this repository.');
+  }
+  if (target.isMain) {
+    throw new Error('Cannot remove the primary repository worktree.');
+  }
+  const args = force
+    ? ['worktree', 'remove', '--force', target.path]
+    : ['worktree', 'remove', target.path];
+  await runGit(repoDir, args, { logRepoId: repoId });
+  return listWorktrees(repoId);
+}
+
+export async function getReflog(repoId: string, limit = 50): Promise<ReflogEntry[]> {
+  const repoDir = resolveRepoDir(repoId);
+  const res = await runGit(
+    repoDir,
+    ['reflog', '-n', String(Math.min(limit, 100)), '--format=%gd%x1f%H%x1f%h%x1f%gs%x1f%cr%x1f%an'],
+    { allowNonZero: true }
+  );
+  if (res.exitCode !== 0) return [];
+
+  const entries: ReflogEntry[] = [];
+  for (const line of res.stdout.split('\n')) {
+    if (!line.trim()) continue;
+    const [selector = '', sha = '', shortSha = '', rawGs = '', relativeDate = '', authorName = ''] =
+      line.split('\x1f');
+    const colonIdx = rawGs.indexOf(':');
+    const action = colonIdx !== -1 ? rawGs.slice(0, colonIdx).trim() : 'update';
+    const subject = colonIdx !== -1 ? rawGs.slice(colonIdx + 1).trim() : rawGs;
+    entries.push({
+      selector,
+      sha,
+      shortSha,
+      action,
+      subject,
+      relativeDate,
+      authorName,
+    });
+  }
+  return entries;
+}
+
+export async function resetToCommit(
+  repoId: string,
+  targetSha: string,
+  mode: 'soft' | 'mixed' | 'hard'
+): Promise<void> {
+  const repoDir = resolveRepoDir(repoId);
+  const safeSha = validateSha(targetSha);
+  if (mode !== 'soft' && mode !== 'mixed' && mode !== 'hard') {
+    throw new Error('Invalid reset mode.');
+  }
+  await runGit(repoDir, ['reset', `--${mode}`, safeSha], { logRepoId: repoId });
+}
+
+export async function getBranchSafetyCheck(
+  repoId: string,
+  branchName: string
+): Promise<{ unmergedCommits: number; commits: string[] }> {
+  const repoDir = resolveRepoDir(repoId);
+  const safeBranch = validateRefName(branchName, 'branch');
+  const res = await runGit(repoDir, ['log', `HEAD..${safeBranch}`, '--format=%h %s', '-n', '10'], {
+    allowNonZero: true,
+  });
+  const commits = res.exitCode === 0 ? res.stdout.split('\n').filter(Boolean) : [];
+  return { unmergedCommits: commits.length, commits };
+}
+
+export async function getLinuxDiagnostics(): Promise<LinuxDiagnostics> {
+  const safeExec = async (cmd: string, args: string[]) => {
+    try {
+      const res = await execFileAsync(cmd, args, { timeout: 2500 });
+      return { ok: true, stdout: res.stdout.trim(), stderr: res.stderr.trim() };
+    } catch (err: unknown) {
+      const e = err as { stdout?: string; stderr?: string };
+      return { ok: false, stdout: (e.stdout || '').trim(), stderr: (e.stderr || '').trim() };
+    }
+  };
+
+  const [gitRes, ghVerRes, ghAuthRes, gpgRes, credRes, vscodeBin] = await Promise.all([
+    safeExec('git', ['--version']),
+    safeExec('gh', ['--version']),
+    safeExec('gh', ['auth', 'status']),
+    safeExec('gpg', ['--version']),
+    safeExec('git', ['config', '--global', 'credential.helper']),
+    findVSCodeBinary(),
+  ]);
+
+  // List ~/.ssh public key filenames ONLY (never read key contents)
+  let sshKeys: string[] = [];
+  try {
+    const sshDir = path.join(os.homedir(), '.ssh');
+    const files = await fs.readdir(sshDir);
+    sshKeys = files.filter((f) => f.endsWith('.pub')).sort();
+  } catch {
+    sshKeys = [];
+  }
+
+  const ghCombined = `${ghAuthRes.stdout}\n${ghAuthRes.stderr}`;
+  const accountMatch = /Logged in to [^\s]+ account ([^\s(]+)/i.exec(ghCombined);
+
+  const displayServer = process.env.WAYLAND_DISPLAY
+    ? `Wayland (${process.env.WAYLAND_DISPLAY})`
+    : process.env.DISPLAY
+      ? `X11 (${process.env.DISPLAY})`
+      : 'Headless / Web Preview';
+
+  return {
+    platform: `${process.platform} (${os.arch()})`,
+    gitInstalled: gitRes.ok,
+    gitVersion: gitRes.stdout.replace(/^git version\s*/i, '') || 'Not detected',
+    ghInstalled: ghVerRes.ok,
+    ghAuthenticated: ghAuthRes.ok,
+    ghAccount: accountMatch ? accountMatch[1] : '',
+    sshKeys,
+    sshAgentActive: Boolean(process.env.SSH_AUTH_SOCK),
+    gpgInstalled: gpgRes.ok,
+    credentialHelper: credRes.stdout || 'None configured',
+    vscodeBinary: vscodeBin,
+    displayServer,
   };
 }

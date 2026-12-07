@@ -1,10 +1,15 @@
 import type {
+  CommitCompareResult,
   CommitDetail,
   CommitEntry,
+  ConflictFileDetail,
   FileDiff,
   GitCommandLogEntry,
+  LinuxDiagnostics,
+  ReflogEntry,
   RepoStatusPayload,
   RepoSummary,
+  WorktreeInfo,
 } from '../types/git';
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -50,12 +55,35 @@ export const gitApi = {
       body: JSON.stringify({ localPath }),
     }),
 
+  removeRepo: (repoId: string, deleteFiles = false) =>
+    apiFetch<{ ok: boolean; removedId: string; deletedFromDisk: boolean }>(
+      `/api/repos/${encodeURIComponent(repoId)}?deleteFiles=${deleteFiles ? 'true' : 'false'}`,
+      { method: 'DELETE' }
+    ),
+
+  toggleFavorite: (repoId: string) =>
+    apiFetch<{ isFavorite: boolean }>(
+      `/api/repos/${encodeURIComponent(repoId)}/favorite`,
+      { method: 'POST' }
+    ),
+
+  openInVSCode: (repoId: string) =>
+    apiFetch<{ ok: boolean; binary: string | null; command: string; message: string }>(
+      `/api/repos/${encodeURIComponent(repoId)}/open-vscode`,
+      { method: 'POST' }
+    ),
+
   getStatus: (repoId: string) =>
     apiFetch<RepoStatusPayload>(`/api/repos/${encodeURIComponent(repoId)}/status`),
 
-  getDiff: (repoId: string, filePath: string, mode: 'combined' | 'unstaged' | 'staged' = 'combined') =>
+  getDiff: (
+    repoId: string,
+    filePath: string,
+    mode: 'combined' | 'unstaged' | 'staged' = 'combined',
+    ignoreWhitespace = false
+  ) =>
     apiFetch<{ diff: FileDiff }>(
-      `/api/repos/${encodeURIComponent(repoId)}/diff?path=${encodeURIComponent(filePath)}&mode=${mode}`
+      `/api/repos/${encodeURIComponent(repoId)}/diff?path=${encodeURIComponent(filePath)}&mode=${mode}&ignoreWhitespace=${ignoreWhitespace ? 'true' : 'false'}`
     ),
 
   stage: (repoId: string, paths: string[] | 'all') =>
@@ -103,9 +131,14 @@ export const gitApi = {
       method: 'POST',
     }),
 
-  getHistory: (repoId: string, limit = 60) =>
+  getHistory: (repoId: string, limit = 80, allBranches = false) =>
     apiFetch<{ commits: CommitEntry[] }>(
-      `/api/repos/${encodeURIComponent(repoId)}/history?limit=${limit}`
+      `/api/repos/${encodeURIComponent(repoId)}/history?limit=${limit}&allBranches=${allBranches ? 'true' : 'false'}`
+    ),
+
+  compareCommits: (repoId: string, base: string, head: string) =>
+    apiFetch<CommitCompareResult>(
+      `/api/repos/${encodeURIComponent(repoId)}/compare?base=${encodeURIComponent(base)}&head=${encodeURIComponent(head)}`
     ),
 
   getCommitDetail: (repoId: string, sha: string) =>
@@ -226,6 +259,59 @@ export const gitApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  getConflictFile: (repoId: string, filePath: string) =>
+    apiFetch<{ detail: ConflictFileDetail }>(
+      `/api/repos/${encodeURIComponent(repoId)}/conflicts/file?path=${encodeURIComponent(filePath)}`
+    ),
+
+  resolveConflictFile: (repoId: string, filePath: string, content: string, markStaged = true) =>
+    apiFetch<{ ok: boolean }>(`/api/repos/${encodeURIComponent(repoId)}/conflicts/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ path: filePath, content, markStaged }),
+    }),
+
+  mergeStateAction: (repoId: string, action: 'continue' | 'abort') =>
+    apiFetch<{ ok: boolean; message: string }>(
+      `/api/repos/${encodeURIComponent(repoId)}/merge-state/${action}`,
+      { method: 'POST' }
+    ),
+
+  listWorktrees: (repoId: string) =>
+    apiFetch<{ worktrees: WorktreeInfo[] }>(`/api/repos/${encodeURIComponent(repoId)}/worktrees`),
+
+  addWorktree: (
+    repoId: string,
+    payload: { branchName: string; folderName?: string; createNewBranch?: boolean }
+  ) =>
+    apiFetch<{ worktrees: WorktreeInfo[] }>(`/api/repos/${encodeURIComponent(repoId)}/worktrees`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  removeWorktree: (repoId: string, worktreePath: string, force = false) =>
+    apiFetch<{ worktrees: WorktreeInfo[] }>(`/api/repos/${encodeURIComponent(repoId)}/worktrees`, {
+      method: 'DELETE',
+      body: JSON.stringify({ worktreePath, force }),
+    }),
+
+  getReflog: (repoId: string, limit = 50) =>
+    apiFetch<{ entries: ReflogEntry[] }>(
+      `/api/repos/${encodeURIComponent(repoId)}/reflog?limit=${limit}`
+    ),
+
+  resetToCommit: (repoId: string, targetSha: string, mode: 'soft' | 'mixed' | 'hard') =>
+    apiFetch<{ ok: boolean }>(`/api/repos/${encodeURIComponent(repoId)}/reset`, {
+      method: 'POST',
+      body: JSON.stringify({ targetSha, mode }),
+    }),
+
+  getBranchSafetyCheck: (repoId: string, branchName: string) =>
+    apiFetch<{ unmergedCommits: number; commits: string[] }>(
+      `/api/repos/${encodeURIComponent(repoId)}/branches/safety?name=${encodeURIComponent(branchName)}`
+    ),
+
+  getLinuxDiagnostics: () => apiFetch<{ diagnostics: LinuxDiagnostics }>('/api/diagnostics/linux'),
 
   getLogs: (repoId: string) =>
     apiFetch<{ logs: GitCommandLogEntry[] }>(`/api/repos/${encodeURIComponent(repoId)}/logs`),
