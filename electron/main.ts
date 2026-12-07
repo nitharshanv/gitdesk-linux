@@ -7,6 +7,7 @@ import {
   shell,
   type MenuItemConstructorOptions,
 } from 'electron';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createGitDeskApp } from '../server/app.ts';
@@ -17,6 +18,8 @@ if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
   app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations');
 }
+// Ensure Linux desktop proxy settings never intercept the embedded 127.0.0.1 backend
+app.commandLine.appendSwitch('proxy-bypass-list', '127.0.0.1;localhost;::1;<local>');
 
 app.setName('GitDesk for Linux');
 
@@ -219,6 +222,55 @@ function buildNativeLinuxMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function resolveStaticDistDir(): string {
+  const appPath = app.getAppPath();
+  const candidates = [
+    // Prefer unpacked dist folder when asarUnpack is used
+    appPath.endsWith('app.asar')
+      ? path.join(appPath.replace(/app\.asar$/, 'app.asar.unpacked'), 'dist')
+      : '',
+    path.join(appPath, 'dist'),
+    path.resolve(__dirname, '..', 'dist'),
+    path.resolve(process.cwd(), 'dist'),
+  ].filter(Boolean);
+
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return dir;
+    }
+  }
+  return path.join(appPath, 'dist');
+}
+
+function waitForBackendReady(url: string, timeoutMs = 6000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve, reject) => {
+    const probe = () => {
+      const req = http.get(`${url}/api/runtime`, (res) => {
+        res.resume();
+        if (res.statusCode && res.statusCode < 500) {
+          resolve();
+        } else if (Date.now() < deadline) {
+          setTimeout(probe, 100);
+        } else {
+          reject(new Error(`Embedded server responded with HTTP ${res.statusCode}`));
+        }
+      });
+      req.on('error', (err) => {
+        if (Date.now() < deadline) {
+          setTimeout(probe, 100);
+        } else {
+          reject(err);
+        }
+      });
+      req.setTimeout(1500, () => {
+        req.destroy();
+      });
+    };
+    probe();
+  });
+}
+
 async function startEmbeddedBackend(): Promise<string> {
   const devUrl = process.env.GITDESK_DEV_URL;
   if (devUrl) {
@@ -228,10 +280,10 @@ async function startEmbeddedBackend(): Promise<string> {
   process.env.GITDESK_ELECTRON = '1';
   process.env.GITDESK_WORKSPACE_DIR = path.join(app.getPath('userData'), 'workspace');
 
-  const staticDir = path.join(app.getAppPath(), 'dist');
+  const staticDir = resolveStaticDistDir();
   const expressApp = await createGitDeskApp({ staticDir, devVite: false });
 
-  return new Promise((resolve, reject) => {
+  const baseUrl = await new Promise<string>((resolve, reject) => {
     const server = expressApp.listen(0, '127.0.0.1', () => {
       const address = server.address();
       if (!address || typeof address === 'string') {
@@ -243,6 +295,9 @@ async function startEmbeddedBackend(): Promise<string> {
     });
     server.on('error', reject);
   });
+
+  await waitForBackendReady(baseUrl);
+  return baseUrl;
 }
 
 function registerIpcHandlers() {
@@ -282,7 +337,8 @@ function registerIpcHandlers() {
 
 async function createMainWindow(url: string) {
   appOrigin = new URL(url).origin;
-  const iconPath = path.join(app.getAppPath(), 'build', 'icon.png');
+  const iconCandidate = path.join(app.getAppPath(), 'build', 'icon.png');
+  const iconPath = fs.existsSync(iconCandidate) ? iconCandidate : undefined;
 
   mainWindow = new BrowserWindow({
     width: 1380,
@@ -291,7 +347,7 @@ async function createMainWindow(url: string) {
     minHeight: 620,
     title: 'GitDesk for Linux',
     backgroundColor: '#0d1117',
-    icon: iconPath,
+    ...(iconPath ? { icon: iconPath } : {}),
     show: false,
     webPreferences: {
       preload: path.join(app.getAppPath(), 'dist-electron', 'preload.cjs'),
@@ -301,6 +357,9 @@ async function createMainWindow(url: string) {
       webSecurity: true,
     },
   });
+
+  // Bypass any Linux system proxy so Chromium always connects directly to 127.0.0.1
+  await mainWindow.webContents.session.setProxy({ mode: 'direct' });
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
@@ -334,10 +393,18 @@ async function createMainWindow(url: string) {
     mainWindow = null;
   });
 
-  await mainWindow.loadURL(url);
+  const targetUrl = url.endsWith('/') ? url : `${url}/`;
+  try {
+    await mainWindow.loadURL(targetUrl);
+  } catch {
+    // Retry once after a brief delay in case Chromium's network service was still initializing
+    await new Promise((r) => setTimeout(r, 350));
+    await mainWindow.loadURL(targetUrl);
+  }
 }
 
 app.whenReady().then(async () => {
+  if (!gotLock) return;
   try {
     process.env.GITDESK_ELECTRON = '1';
     if (!process.env.GITDESK_WORKSPACE_DIR) {

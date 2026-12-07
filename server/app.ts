@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import path from 'node:path';
 import {
   addWorktree,
@@ -77,12 +79,14 @@ export async function createGitDeskApp(options?: {
     });
   });
 
-  // Preview route for the standalone GitHub Pages publishing HTML site
+  // Preview route for the standalone GitHub Pages publishing HTML site (dev/web only)
   const docsDir = path.resolve(process.cwd(), 'docs');
-  app.use('/publish', express.static(docsDir));
-  app.get('/publish', (_req, res) => {
-    res.sendFile(path.join(docsDir, 'index.html'));
-  });
+  if (fs.existsSync(docsDir)) {
+    app.use('/publish', express.static(docsDir));
+    app.get('/publish', (_req, res) => {
+      res.sendFile(path.join(docsDir, 'index.html'));
+    });
+  }
 
   // Repositories
   app.get('/api/repos', async (_req, res) => {
@@ -637,10 +641,79 @@ export async function createGitDeskApp(options?: {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = options?.staticDir || path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const distDir = path.resolve(options?.staticDir || path.resolve(process.cwd(), 'dist'));
+    const mimeTypes: Record<string, string> = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
+      '.ico': 'image/x-icon',
+      '.woff': 'font/woff',
+      '.woff2': 'font/woff2',
+      '.ttf': 'font/ttf',
+      '.map': 'application/json; charset=utf-8',
+      '.txt': 'text/plain; charset=utf-8',
+    };
+
+    // ASAR-safe static file server using core fs.promises.readFile (works in unpacked dirs,
+    // Electron app.asar archives, and dot-prefixed Linux AppImage /tmp/.mount_* paths)
+    app.get('*', async (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        return next();
+      }
+      try {
+        let decodedPath: string;
+        try {
+          decodedPath = decodeURIComponent(req.path);
+        } catch {
+          res.status(400).send('Bad Request');
+          return;
+        }
+        const cleanRel = decodedPath.replace(/^\/+/, '');
+        const indexPath = path.join(distDir, 'index.html');
+        let targetPath = cleanRel ? path.resolve(distDir, cleanRel) : indexPath;
+
+        // Enforce strict root directory containment
+        if (targetPath !== distDir && !targetPath.startsWith(distDir + path.sep)) {
+          res.status(403).send('Forbidden');
+          return;
+        }
+
+        let fileBuffer: Buffer | null = null;
+        if (cleanRel) {
+          try {
+            const stat = await fsPromises.stat(targetPath);
+            if (stat.isFile()) {
+              fileBuffer = await fsPromises.readFile(targetPath);
+            }
+          } catch {
+            fileBuffer = null;
+          }
+        }
+
+        if (!fileBuffer) {
+          targetPath = indexPath;
+          fileBuffer = await fsPromises.readFile(indexPath);
+        }
+
+        const ext = path.extname(targetPath).toLowerCase();
+        res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream');
+        res.setHeader('Content-Length', String(fileBuffer.length));
+        res.setHeader(
+          'Cache-Control',
+          ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable'
+        );
+        res.status(200).send(fileBuffer);
+      } catch (err) {
+        sendError(res, err, 500);
+      }
     });
   }
 
